@@ -82,6 +82,9 @@ public final class Brain {
     private int fails;
     private int mode;
     private int noMoves;
+    // Память о фишках, которые не сдвинулись (заморожены, в цепях, в паутине и т.п.)
+    private int[][] cellFails;
+    private int[][] lockUntil;
 
     // общая статистика
     private int moves;
@@ -105,6 +108,8 @@ public final class Brain {
     public int levels() { return levels; }
     public int failedMoves() { return failedMoves; }
     public String status() { return status; }
+    /** Текущий способ жеста: 0 - быстрый свайп, 1 - медленный, 2 - два тапа (для тестов). */
+    public int mode() { return mode; }
 
     public Action next(Frame f) {
         Vision.Screen s = Vision.classify(f);
@@ -162,8 +167,32 @@ public final class Brain {
             idleWait = 0;
             fails = 0;
             noMoves = 0;
+            cellFails = null;
+            lockUntil = null;
             blacklist.clear();
         }
+    }
+
+    private void ensureCellMem(int rows, int cols) {
+        if (cellFails == null || cellFails.length != rows || cellFails[0].length != cols) {
+            cellFails = new int[rows][cols];
+            lockUntil = new int[rows][cols];
+        }
+    }
+
+    /** Клетки, которые пока не трогаем; null, если таких нет. */
+    private boolean[][] lockMask(int rows, int cols) {
+        boolean[][] m = new boolean[rows][cols];
+        boolean any = false;
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) {
+                if (lockUntil[r][c] > moves) {
+                    m[r][c] = true;
+                    any = true;
+                }
+            }
+        }
+        return any ? m : null;
     }
 
     private Action onMap(Frame f) {
@@ -213,15 +242,29 @@ public final class Brain {
                     || (cur[m.r1][m.c1] != beforeGrid[m.r1][m.c1] && cur[m.r2][m.c2] != beforeGrid[m.r2][m.c2]);
             if (!changed) {
                 unchanged++;
-                if (unchanged < 3) {
+                if (unchanged < 2) {
                     status = "Уровень: жду реакции";
                     return Action.wait(0, "await reaction");
                 }
-                // Ход не сработал (игра вернула фишки обратно или жест не принят).
+                // Ход не сработал: игра не двинула фишки (заморожены, в цепях, в паутине) или не приняла жест.
                 blacklist.add(m.key());
                 failedMoves++;
-                fails++;
-                if (fails % 4 == 0) mode = (mode + 1) % MODES; // пробуем другой способ жеста
+                ensureCellMem(cur.length, cur[0].length);
+                boolean fresh = cellFails[m.r1][m.c1] == 0 && cellFails[m.r2][m.c2] == 0;
+                cellFails[m.r1][m.c1]++;
+                cellFails[m.r2][m.c2]++;
+                // Не двигаем эти клетки несколько ходов: лёд тает, когда рядом что-то убирают.
+                lockUntil[m.r1][m.c1] = moves + (cellFails[m.r1][m.c1] >= 2 ? 10 : 3);
+                lockUntil[m.r2][m.c2] = moves + (cellFails[m.r2][m.c2] >= 2 ? 10 : 3);
+                // Способ жеста меняем, только если отказы идут по "свежим" клеткам: повторные отказы на одних и тех же
+                // клетках - это заморозка, а не сломанный жест.
+                if (fresh) {
+                    fails++;
+                    if (fails >= 4) {
+                        mode = (mode + 1) % MODES;
+                        fails = 0;
+                    }
+                }
                 pending = null;
                 pendWait = 0;
                 lastGrid = null;
@@ -236,6 +279,11 @@ public final class Brain {
             moves++;
             movesThisLevel++;
             fails = 0;
+            ensureCellMem(cur.length, cur[0].length);
+            cellFails[m.r1][m.c1] = 0;
+            cellFails[m.r2][m.c2] = 0;
+            lockUntil[m.r1][m.c1] = 0;
+            lockUntil[m.r2][m.c2] = 0;
             pending = null;
             pendWait = 0;
         }
@@ -253,7 +301,10 @@ public final class Brain {
             blacklistBase = Board.copyOf(cur);
         }
 
-        List<MoveFinder.Move> ranked = MoveFinder.rank(cur, rnd);
+        ensureCellMem(cur.length, cur[0].length);
+        boolean[][] mask = lockMask(cur.length, cur[0].length);
+        List<MoveFinder.Move> ranked = MoveFinder.rank(cur, rnd, mask);
+        if (ranked.isEmpty() && mask != null) ranked = MoveFinder.rank(cur, rnd, null); // всё "заморожено": пробуем всё равно
         MoveFinder.Move pick = null;
         for (MoveFinder.Move m : ranked) {
             if (!blacklist.contains(m.key())) {
@@ -262,7 +313,8 @@ public final class Brain {
             }
         }
         if (pick == null) {
-            List<MoveFinder.Move> all = MoveFinder.allSwaps(cur);
+            List<MoveFinder.Move> all = MoveFinder.allSwaps(cur, mask);
+            if (all.isEmpty() && mask != null) all = MoveFinder.allSwaps(cur, null);
             Collections.shuffle(all, rnd);
             for (MoveFinder.Move m : all) {
                 if (!blacklist.contains(m.key())) {

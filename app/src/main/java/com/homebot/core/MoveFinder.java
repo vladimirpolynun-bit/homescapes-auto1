@@ -38,6 +38,14 @@ public final class MoveFinder {
 
     /** Все обмены, дающие эффект, по убыванию оценки. */
     public static List<Move> rank(int[][] g, Random rnd) {
+        return rank(g, rnd, null);
+    }
+
+    /**
+     * То же, но клетки с locked[r][c] == true двигать нельзя (замороженные, в цепях, в паутине).
+     * Такие фишки по-прежнему участвуют в совпадениях, просто не обмениваются.
+     */
+    public static List<Move> rank(int[][] g, Random rnd, boolean[][] locked) {
         List<Move> res = new ArrayList<>();
         int R = g.length, C = g[0].length;
         List<int[]> nuts = new ArrayList<>();
@@ -49,8 +57,13 @@ public final class MoveFinder {
         for (int r = 0; r < R; r++) {
             for (int c = 0; c < C; c++) {
                 if (!Board.canSwap(g[r][c])) continue;
-                if (c + 1 < C && Board.canSwap(g[r][c + 1])) consider(g, r, c, r, c + 1, rnd, res, nuts);
-                if (r + 1 < R && Board.canSwap(g[r + 1][c])) consider(g, r, c, r + 1, c, rnd, res, nuts);
+                if (locked != null && locked[r][c]) continue;
+                if (c + 1 < C && Board.canSwap(g[r][c + 1]) && !(locked != null && locked[r][c + 1])) {
+                    consider(g, r, c, r, c + 1, rnd, res, nuts);
+                }
+                if (r + 1 < R && Board.canSwap(g[r + 1][c]) && !(locked != null && locked[r + 1][c])) {
+                    consider(g, r, c, r + 1, c, rnd, res, nuts);
+                }
             }
         }
         Collections.sort(res, new Comparator<Move>() {
@@ -64,15 +77,22 @@ public final class MoveFinder {
 
     /** Вообще все возможные обмены (без оценки) - запасной вариант, когда осмысленных ходов нет. */
     public static List<Move> allSwaps(int[][] g) {
+        return allSwaps(g, null);
+    }
+
+    public static List<Move> allSwaps(int[][] g, boolean[][] locked) {
         List<Move> res = new ArrayList<>();
         int R = g.length, C = g[0].length;
         for (int r = 0; r < R; r++) {
             for (int c = 0; c < C; c++) {
                 if (!Board.canSwap(g[r][c])) continue;
-                if (c + 1 < C && Board.canSwap(g[r][c + 1]) && g[r][c] != g[r][c + 1]) {
+                if (locked != null && locked[r][c]) continue;
+                if (c + 1 < C && Board.canSwap(g[r][c + 1]) && g[r][c] != g[r][c + 1]
+                        && !(locked != null && locked[r][c + 1])) {
                     res.add(new Move(r, c, r, c + 1, 0));
                 }
-                if (r + 1 < R && Board.canSwap(g[r + 1][c]) && g[r][c] != g[r + 1][c]) {
+                if (r + 1 < R && Board.canSwap(g[r + 1][c]) && g[r][c] != g[r + 1][c]
+                        && !(locked != null && locked[r + 1][c])) {
                     res.add(new Move(r, c, r + 1, c, 0));
                 }
             }

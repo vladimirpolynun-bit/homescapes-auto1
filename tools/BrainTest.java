@@ -64,6 +64,12 @@ public class BrainTest {
         boolean allowSwipe = true;
         int rejected = 0, accepted = 0;
         boolean jiggle = false;
+        boolean[][] frozen = new boolean[9][9];
+        int frozenRejects = 0;
+        int freezeCount = 0;
+        boolean showIce = false;   // false: замороженная фишка выглядит как обычная (худший случай для бота)
+        int maxSwipeMs = 100000;   // свайпы длиннее считаются удержанием и игнорируются
+        boolean allowTap = true;   // два тапа подряд игрой не принимаются, если false
         double simMs = 0;
 
         SimEnv(int minSwipeMs, boolean allowSwipe) {
@@ -73,6 +79,17 @@ public class BrainTest {
 
         void newLevel() {
             board = MoveSimTest.randomBoard(rnd, R, C, true, true);
+            frozen = new boolean[R][C];
+            if (freezeCount > 0) {
+                int placed = 0;
+                while (placed < freezeCount) {
+                    int rr = rnd.nextInt(R), cc = rnd.nextInt(C);
+                    if (board[rr][cc] >= 0 && !frozen[rr][cc]) {
+                        frozen[rr][cc] = true;
+                        placed++;
+                    }
+                }
+            }
             queue.clear();
             queue.add(board);
             levelMoves = 0;
@@ -143,6 +160,10 @@ public class BrainTest {
                         g.fillOval(cx - 46, cy - 46, 92, 92);
                         g.setColor(new Color(255, 255, 255, 120));
                         g.fillOval(cx - 26, cy - 34, 30, 18);
+                        if (frozen[r][c] && showIce) {
+                            g.setColor(new Color(190, 235, 255, 150));
+                            g.fillOval(cx - 46, cy - 46, 92, 92);
+                        }
                     } else if (t == Board.SPECIAL) {
                         g.setColor(new Color(130, 60, 200));
                         g.fillOval(cx - 44, cy - 44, 88, 88);
@@ -171,7 +192,7 @@ public class BrainTest {
                     return;
                 case SWIPE:
                     if (mode == Mode.LEVEL) {
-                        if (!allowSwipe || a.durationMs < minSwipeMs) {
+                        if (!allowSwipe || a.durationMs < minSwipeMs || a.durationMs > maxSwipeMs) {
                             rejected++;
                             return;
                         }
@@ -179,7 +200,13 @@ public class BrainTest {
                     }
                     return;
                 case TAPTAP:
-                    if (mode == Mode.LEVEL) trySwap(cellAt(a.x1, a.y1), cellAt(a.x2, a.y2));
+                    if (mode == Mode.LEVEL) {
+                        if (!allowTap) {
+                            rejected++;
+                            return;
+                        }
+                        trySwap(cellAt(a.x1, a.y1), cellAt(a.x2, a.y2));
+                    }
                     return;
             }
         }
@@ -200,6 +227,12 @@ public class BrainTest {
             if (a == null || b == null) return;
             if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) != 1) return;
             int ta = board[a[0]][a[1]], tb = board[b[0]][b[1]];
+            if (frozen[a[0]][a[1]] || frozen[b[0]][b[1]]) {
+                frozenRejects++;
+                queue.clear();
+                queue.add(board); // игра чуть качает фишку, но обмена нет
+                return;
+            }
             if (!Board.canSwap(ta) || !Board.canSwap(tb) || (ta >= 0 && ta == tb)) return;
             int[][] cur = copy(board);
             cur[a[0]][a[1]] = tb;
@@ -220,6 +253,17 @@ public class BrainTest {
                 return;
             }
             accepted++;
+            for (int rr = 0; rr < R; rr++) {
+                for (int cc = 0; cc < C; cc++) {
+                    if (!frozen[rr][cc]) continue;
+                    boolean near = false;
+                    int[][] nb = {{rr - 1, cc}, {rr + 1, cc}, {rr, cc - 1}, {rr, cc + 1}};
+                    for (int[] q : nb) {
+                        if (q[0] >= 0 && q[1] >= 0 && q[0] < R && q[1] < C && work[q[0]][q[1]] != cur[q[0]][q[1]]) near = true;
+                    }
+                    if (near && rnd.nextInt(2) == 0) frozen[rr][cc] = false; // лёд тает после совпадения рядом
+                }
+            }
             // кадры: обмен -> дыры над убранными (падение) -> итог
             int[][] holes = copy(cur);
             for (int r = 0; r < R; r++) {
@@ -246,8 +290,11 @@ public class BrainTest {
         }
     }
 
+    static Brain[] fzBrain = new Brain[1];
+
     static void runCycle(String title, SimEnv env, int levelsWanted, int maxIter) {
         Brain brain = new Brain(99);
+        fzBrain[0] = brain;
         int iter = 0;
         Map<String, Integer> notes = new TreeMap<>();
         while (env.levelsDone < levelsWanted && iter < maxIter) {
@@ -436,6 +483,20 @@ public class BrainTest {
         runCycle("свайпы принимаются", new SimEnv(0, true), 6, 6000);
         runCycle("игра игнорирует быстрые свайпы (<300мс)", new SimEnv(300, true), 4, 9000);
         runCycle("игра не принимает свайпы вообще (только тап-тап)", new SimEnv(0, false), 4, 12000);
+        // замороженные фишки: игра их не двигает; медленные свайпы и tap-tap игра не принимает вообще
+        SimEnv fz = new SimEnv(0, true);
+        fz.freezeCount = 8;
+        fz.maxSwipeMs = 200;
+        fz.allowTap = false;
+        runCycle("замороженные фишки (8 на уровень), принимаются только быстрые свайпы", fz, 5, 12000);
+        SimEnv fz2 = new SimEnv(0, true);
+        fz2.freezeCount = 20;
+        fz2.maxSwipeMs = 200;
+        fz2.allowTap = false;
+        runCycle("очень много замороженных (20 на уровень)", fz2, 4, 20000);
+        System.out.println("   отказов из-за заморозки: " + fz.frozenRejects + ", способ жеста в конце: " + fzBrain[0].mode());
+        check(fz.frozenRejects <= 25, "заморозка: отказов не больше 25 (было 40 без памяти о фишках), сейчас " + fz.frozenRejects);
+        check(fzBrain[0].mode() == 0, "заморозка не заставила бота сменить рабочий жест на нерабочий");
         SimEnv jg = new SimEnv(0, true);
         jg.jiggle = true;
         runCycle("подсказки игры дёргают фишки (шум в кадрах)", jg, 6, 9000);
