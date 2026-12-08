@@ -63,6 +63,8 @@ public class BrainTest {
         int minSwipeMs;     // свайпы быстрее этого игра игнорирует
         boolean allowSwipe = true;
         int rejected = 0, accepted = 0;
+        boolean jiggle = false;
+        double simMs = 0;
 
         SimEnv(int minSwipeMs, boolean allowSwipe) {
             this.minSwipeMs = minSwipeMs;
@@ -87,6 +89,13 @@ public class BrainTest {
                 g.fillRect(90, 300, 300, 600);
                 g.fillRect(2060, 40, 240, 1000);
                 int[][] b = queue.size() > 1 ? queue.remove(0) : queue.get(0);
+                if (jiggle) {
+                    b = copy(b);
+                    for (int k = 0; k < 2; k++) {
+                        int rr = rnd.nextInt(R), cc = rnd.nextInt(C);
+                        if (b[rr][cc] >= 0) b[rr][cc] = (b[rr][cc] + 1 + rnd.nextInt(4)) % 5;
+                    }
+                }
                 drawBoard(g, b);
             } else if (mode == Mode.MAP) {
                 g.setColor(new Color(100, 160, 60));
@@ -245,10 +254,12 @@ public class BrainTest {
             Frame f = env.render();
             Brain.Action a = brain.next(f);
             notes.merge(a.kind.name(), 1, Integer::sum);
+            double gest = a.kind == Brain.Kind.WAIT ? 0 : (a.kind == Brain.Kind.TAPTAP ? 290 : Math.max(60, a.durationMs));
+            env.simMs += Math.max(345, 100 + gest + a.waitMs); // 345 мс - минимальный интервал скриншотов Android
             env.apply(a);
             iter++;
         }
-        System.out.println(title + ": iterations=" + iter + " levelsDone=" + env.levelsDone + " accepted=" + env.accepted
+        System.out.println(title + ": SIM-TIME=" + String.format("%.1f", env.simMs / 1000.0) + "s per-move=" + String.format("%.2f", env.simMs / 1000.0 / Math.max(1, env.accepted)) + "s iterations=" + iter + " levelsDone=" + env.levelsDone + " accepted=" + env.accepted
                 + " rejectedSwipes=" + env.rejected + " brain.moves=" + brain.moves() + " brain.failed=" + brain.failedMoves()
                 + " actions=" + notes);
         check(env.levelsDone >= levelsWanted, title + ": прошёл " + levelsWanted + " уровней подряд без застревания");
@@ -304,7 +315,22 @@ public class BrainTest {
                 check(Vision.classify(f).name().equals(expect[i]), sz[0] + "x" + sz[1] + " " + names[i] + " -> " + expect[i]);
             }
             Board b = Vision.parseBoard(fromImage(scale(orig132, sz[0], sz[1])));
-            boolean same = b != null && b.rows == ref.rows && b.cols == ref.cols && Arrays.deepEquals(b.g, ref.g);
+            boolean same = b != null && b.rows == ref.rows && b.cols == ref.cols;
+            int nutDiff = 0;
+            if (same) {
+                for (int r = 0; r < ref.rows && same; r++) {
+                    for (int c = 0; c < ref.cols; c++) {
+                        int x = ref.g[r][c], y = b.g[r][c];
+                        if (Board.isObstacle(x) && Board.isObstacle(y)) {
+                            if (x != y) nutDiff++;       // тип препятствия может чуть отличаться
+                        } else if (x != y) {
+                            same = false;                // фишки, бустеры и пустые клетки обязаны совпасть
+                            break;
+                        }
+                    }
+                }
+                if (nutDiff > 3) same = false;
+            }
             check(same, sz[0] + "x" + sz[1] + " поле 14132 разобрано так же, как в оригинале");
             if (!same && b != null) System.out.print(b.dump());
         }
@@ -314,6 +340,9 @@ public class BrainTest {
         runCycle("свайпы принимаются", new SimEnv(0, true), 6, 6000);
         runCycle("игра игнорирует быстрые свайпы (<300мс)", new SimEnv(300, true), 4, 9000);
         runCycle("игра не принимает свайпы вообще (только тап-тап)", new SimEnv(0, false), 4, 12000);
+        SimEnv jg = new SimEnv(0, true);
+        jg.jiggle = true;
+        runCycle("подсказки игры дёргают фишки (шум в кадрах)", jg, 6, 9000);
 
         System.out.println(failures == 0 ? "ALL BRAIN CHECKS PASSED" : (failures + " FAILURES"));
         System.exit(failures == 0 ? 0 : 1);

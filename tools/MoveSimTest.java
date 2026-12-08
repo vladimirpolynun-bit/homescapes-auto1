@@ -189,6 +189,26 @@ public class MoveSimTest {
         List<MoveFinder.Move> r4 = MoveFinder.rank(g4, null);
         System.out.println("best on hand-made board: " + (r4.isEmpty() ? "none" : r4.get(0)));
 
+        // 5) Орехи ломаются только бустером: при орехах бустер ставится рядом с ними
+        int[][] gn = new int[6][6];
+        for (int r = 0; r < 6; r++) for (int c = 0; c < 6; c++) gn[r][c] = (r + 2 * c) % 5;
+        gn[3][1] = Board.NUT;
+        gn[5][0] = Board.SPECIAL;   // рядом с орехом
+        gn[5][5] = Board.SPECIAL;   // далеко от ореха
+        List<MoveFinder.Move> rn = MoveFinder.rank(gn, null);
+        boolean nearNutFirst = !rn.isEmpty() && ((rn.get(0).r1 == 5 && rn.get(0).c1 == 0) || (rn.get(0).r2 == 5 && rn.get(0).c2 == 0));
+        check(nearNutFirst, "при орехах лучший ход - бустер рядом с орехом: " + (rn.isEmpty() ? "нет ходов" : rn.get(0)));
+
+        // 6) Коробки: совпадение рядом с коробками лучше такого же совпадения вдали от них
+        int[][] gc1 = {{0,1,2,3,4,0},{1,2,3,4,0,1},{2,0,0,0,1,2},{3,4,1,2,3,4},{4,3,4,1,2,3}};
+        int[][] gc2 = Board.copyOf(gc1);
+        gc2[1][1] = Board.CRATE; gc2[1][2] = Board.CRATE; gc2[1][3] = Board.CRATE;
+        gc1[2][1] = 3; gc2[2][1] = 3; // убираем готовую тройку, чтобы ход был нужен
+        gc1[2][2] = 0; gc2[2][2] = 0; gc1[2][3] = 0; gc2[2][3] = 0; gc1[3][1] = 0; gc2[3][1] = 0;
+        List<MoveFinder.Move> m1 = MoveFinder.rank(gc1, null), m2 = MoveFinder.rank(gc2, null);
+        check(!m1.isEmpty() && !m2.isEmpty() && m2.get(0).score > m1.get(0).score,
+                "совпадение рядом с коробками оценивается выше: " + (m2.isEmpty() ? "-" : m2.get(0).score) + " > " + (m1.isEmpty() ? "-" : m1.get(0).score));
+
         System.out.println(failures == 0 ? "ALL MOVE CHECKS PASSED" : (failures + " FAILURES"));
         System.exit(failures == 0 ? 0 : 1);
     }

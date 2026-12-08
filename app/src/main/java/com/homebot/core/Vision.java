@@ -261,13 +261,14 @@ public final class Vision {
                 ringTot++;
                 if (tileish(f.px[y * f.w + x])) ringHit++;
             }
-            if (ringTot == 0 || ringHit < 0.30 * ringTot) return Board.BLOCK;
+            if (ringTot == 0 || ringHit < 0.30 * ringTot) return obstacleType(f, cx, cy, pitch);
         }
 
         // 2) Содержимое круга в центре клетки.
         int R = (int) Math.round(pitch * 0.37);
         int icx = (int) Math.round(cx), icy = (int) Math.round(cy);
         int diskN = 0, fgN = 0, colorful = 0;
+        long sumMx = 0, sumMx2 = 0;
         int[] cnt = new int[8];
         long[] sumS = new long[8];
         int[] bins = new int[12];
@@ -284,6 +285,8 @@ public final class Vision {
                 fgN++;
                 int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
                 int mx = Math.max(r, Math.max(g, b));
+                sumMx += mx;
+                sumMx2 += (long) mx * mx;
                 int mn = Math.min(r, Math.min(g, b));
                 int d = mx - mn;
                 if (mx < 77 || d * 100 < 35 * mx) continue; // не яркий цвет (блики, тени, серое)
@@ -309,7 +312,14 @@ public final class Vision {
         if (colorful < 0.25 * fgN) return Board.BLOCK;
         long satSum = 0;
         for (int i = 0; i < 8; i++) satSum += sumS[i];
-        if (satSum < 60L * colorful) return Board.BLOCK; // бледные ячейки (слоты целей) - не фишки
+        if (satSum < 60L * colorful) {
+            // Орех: оранжево-коричневый и бледнее фишек (блики, уменьшение экрана). Остальные бледные клетки - слоты целей.
+            double mean = (double) sumMx / Math.max(1, fgN);
+            double std = Math.sqrt(Math.max(0, (double) sumMx2 / Math.max(1, fgN) - mean * mean));
+            // у ореха яркость сильно меняется (скорлупа, блики), у гладких слотов поля - почти нет
+            if (std >= 18 && satSum >= 36L * colorful && (cnt[C_ORANGE] + cnt[C_RED]) >= 0.6 * colorful) return Board.NUT;
+            return Board.BLOCK;
+        }
 
         // Бустеры: фиолетовые (ракета, бомба, самолёт) или многоцветные (шар).
         if (cnt[C_PURPLE] >= 0.35 * colorful) return Board.SPECIAL;
@@ -327,9 +337,29 @@ public final class Vision {
         }
         if (best == C_ORANGE) {
             double meanS = sumS[C_ORANGE] / (double) Math.max(1, cnt[C_ORANGE]);
-            if (meanS < 75) return Board.BLOCK; // коричневый орех - не двигается
+            if (meanS < 75) return Board.NUT; // коричневый орех - не двигается
         }
         return best;
+    }
+
+    /** Тип препятствия, занимающего клетку целиком: коробка (оранжевая, ровная) или неопознанное. */
+    private static int obstacleType(Frame f, double cx, double cy, double pitch) {
+        int half = (int) Math.round(pitch * 0.25);
+        int icx = (int) Math.round(cx), icy = (int) Math.round(cy);
+        int tot = 0, crate = 0;
+        for (int dy = -half; dy <= half; dy += 2) {
+            for (int dx = -half; dx <= half; dx += 2) {
+                int x = icx + dx, y = icy + dy;
+                if (x < 0 || y < 0 || x >= f.w || y >= f.h) continue;
+                int c = f.px[y * f.w + x];
+                int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                tot++;
+                // цвет коробки на скриншотах: примерно (241,171,70), лёгкие вариации от света
+                if (Math.abs(r - 241) <= 30 && Math.abs(g - 171) <= 34 && Math.abs(b - 70) <= 40) crate++;
+            }
+        }
+        if (tot > 0 && crate >= 0.45 * tot) return Board.CRATE;
+        return Board.BLOCK;
     }
 
     private static int hueClass(float h) {

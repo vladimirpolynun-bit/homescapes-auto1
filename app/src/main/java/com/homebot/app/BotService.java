@@ -44,6 +44,8 @@ public class BotService extends AccessibilityService {
     private Button toggle;
     private TextView statusView;
 
+    private static final long MIN_SHOT_INTERVAL_MS = 345;
+
     private volatile boolean running;
     private Thread worker;
     private int[] pixelBuf;
@@ -208,13 +210,18 @@ public class BotService extends AccessibilityService {
         Brain brain = new Brain(System.nanoTime());
         int shotFails = 0;
         String lastStatus = "";
+        long lastShotAt = 0;
         try {
             while (running) {
+                // Android пускает скриншоты не чаще ~333 мс. Ждём только недостающее время, не больше.
+                long sinceShot = android.os.SystemClock.uptimeMillis() - lastShotAt;
+                if (sinceShot < MIN_SHOT_INTERVAL_MS) Thread.sleep(MIN_SHOT_INTERVAL_MS - sinceShot);
+                lastShotAt = android.os.SystemClock.uptimeMillis();
                 Frame f = capture();
                 if (f == null) {
                     shotFails++;
                     if (shotFails % 10 == 3) setStatus("Нет скриншота, жду");
-                    Thread.sleep(shotFails < 3 ? 400 : 900);
+                    if (shotFails >= 3) Thread.sleep(500);
                     continue;
                 }
                 shotFails = 0;
@@ -225,8 +232,7 @@ public class BotService extends AccessibilityService {
                     setStatus(st);
                 }
                 perform(a);
-                long wait = Math.max(a.waitMs, 340); // не чаще лимита системы на скриншоты
-                Thread.sleep(wait);
+                if (a.waitMs > 0) Thread.sleep(a.waitMs);
             }
         } catch (InterruptedException ignored) {
             // остановка

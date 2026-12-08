@@ -8,6 +8,8 @@ import java.util.Random;
 
 /**
  * Поиск лучшего хода: перебираем все обмены соседних клеток и оцениваем результат.
+ * Учитывает цели уровня через {@link Knowledge}: коробки ломаются совпадениями рядом,
+ * орехи - только бустерами, поэтому при орехах бот сильнее стремится строить и применять бустеры.
  */
 public final class MoveFinder {
     private MoveFinder() {}
@@ -38,11 +40,17 @@ public final class MoveFinder {
     public static List<Move> rank(int[][] g, Random rnd) {
         List<Move> res = new ArrayList<>();
         int R = g.length, C = g[0].length;
+        List<int[]> nuts = new ArrayList<>();
+        for (int r = 0; r < R; r++) {
+            for (int c = 0; c < C; c++) {
+                if (g[r][c] == Board.NUT) nuts.add(new int[]{r, c});
+            }
+        }
         for (int r = 0; r < R; r++) {
             for (int c = 0; c < C; c++) {
                 if (!Board.canSwap(g[r][c])) continue;
-                if (c + 1 < C && Board.canSwap(g[r][c + 1])) consider(g, r, c, r, c + 1, rnd, res);
-                if (r + 1 < R && Board.canSwap(g[r + 1][c])) consider(g, r, c, r + 1, c, rnd, res);
+                if (c + 1 < C && Board.canSwap(g[r][c + 1])) consider(g, r, c, r, c + 1, rnd, res, nuts);
+                if (r + 1 < R && Board.canSwap(g[r + 1][c])) consider(g, r, c, r + 1, c, rnd, res, nuts);
             }
         }
         Collections.sort(res, new Comparator<Move>() {
@@ -72,12 +80,13 @@ public final class MoveFinder {
         return res;
     }
 
-    private static void consider(int[][] g, int r1, int c1, int r2, int c2, Random rnd, List<Move> out) {
+    private static void consider(int[][] g, int r1, int c1, int r2, int c2, Random rnd, List<Move> out,
+                                 List<int[]> nuts) {
         int a = g[r1][c1], b = g[r2][c2];
         if (a >= 0 && a == b) return; // обмен одинаковых фишек ничего не меняет
         g[r1][c1] = b;
         g[r2][c2] = a;
-        double s = score(g, r1, c1, r2, c2, a == Board.SPECIAL, b == Board.SPECIAL);
+        double s = score(g, r1, c1, r2, c2, a == Board.SPECIAL, b == Board.SPECIAL, nuts);
         g[r1][c1] = a;
         g[r2][c2] = b;
         if (s > 0) {
@@ -88,10 +97,18 @@ public final class MoveFinder {
     }
 
     /** Оценка поля ПОСЛЕ обмена. Только совпадения, затрагивающие две обменянные клетки. */
-    static double score(int[][] g, int r1, int c1, int r2, int c2, boolean special1, boolean special2) {
+    static double score(int[][] g, int r1, int c1, int r2, int c2, boolean special1, boolean special2,
+                        List<int[]> nuts) {
         int R = g.length, C = g[0].length;
+        boolean haveNuts = nuts != null && !nuts.isEmpty();
         double s = 0;
         if (special1 || special2) s += (special1 && special2) ? 300 : 120;
+
+        // Бустер после обмена лежит в другой клетке: special1 был в (r1,c1) и переехал в (r2,c2).
+        if (haveNuts) {
+            if (special1) s += nutBonus(r2, c2, nuts);
+            if (special2) s += nutBonus(r1, c1, nuts);
+        }
 
         boolean[][] cleared = new boolean[R][C];
         double bonus = 0;
@@ -112,10 +129,13 @@ public final class MoveFinder {
             int vl = down - up + 1;
             if (hl >= 3) for (int x = left; x <= right; x++) cleared[r][x] = true;
             if (vl >= 3) for (int y = up; y <= down; y++) cleared[y][c] = true;
-            if (hl >= 3 && vl >= 3) bonus += 80;            // угол/тройник -> бомба
+            double build = 0;
+            if (hl >= 3 && vl >= 3) build += 80;            // угол/тройник -> бомба
             int len = Math.max(hl >= 3 ? hl : 0, vl >= 3 ? vl : 0);
-            if (len == 4) bonus += 60;                      // 4 в ряд -> ракета
-            if (len >= 5) bonus += 120;                     // 5 в ряд -> шар
+            if (len == 4) build += 60;                      // 4 в ряд -> ракета
+            if (len >= 5) build += 120;                     // 5 в ряд -> шар
+            if (haveNuts) build *= Knowledge.POWERUP_BUILD_MULT_WITH_NUTS;
+            bonus += build;
         }
         int count = 0;
         boolean[][] adj = new boolean[R][C];
@@ -124,14 +144,30 @@ public final class MoveFinder {
             for (int c = 0; c < C; c++) {
                 if (!cleared[r][c]) continue;
                 count++;
-                if (r > 0 && g[r - 1][c] == Board.BLOCK && !adj[r - 1][c]) { adj[r - 1][c] = true; adjCount++; }
-                if (r + 1 < R && g[r + 1][c] == Board.BLOCK && !adj[r + 1][c]) { adj[r + 1][c] = true; adjCount++; }
-                if (c > 0 && g[r][c - 1] == Board.BLOCK && !adj[r][c - 1]) { adj[r][c - 1] = true; adjCount++; }
-                if (c + 1 < C && g[r][c + 1] == Board.BLOCK && !adj[r][c + 1]) { adj[r][c + 1] = true; adjCount++; }
+                // Коробки и неопознанные препятствия ломаются совпадениями рядом. Орехи - нет, их тут не считаем.
+                if (r > 0 && breakable(g[r - 1][c]) && !adj[r - 1][c]) { adj[r - 1][c] = true; adjCount++; }
+                if (r + 1 < R && breakable(g[r + 1][c]) && !adj[r + 1][c]) { adj[r + 1][c] = true; adjCount++; }
+                if (c > 0 && breakable(g[r][c - 1]) && !adj[r][c - 1]) { adj[r][c - 1] = true; adjCount++; }
+                if (c + 1 < C && breakable(g[r][c + 1]) && !adj[r][c + 1]) { adj[r][c + 1] = true; adjCount++; }
             }
         }
         if (count == 0 && !(special1 || special2)) return 0;
-        // Очищенные клетки + бонус за форму + бонус за соседние ящики/орехи (цели уровня).
-        return s + 10.0 * count + bonus + 8.0 * adjCount;
+        // Очищенные клетки + бонус за форму + бонус за соседние препятствия (цели уровня).
+        return s + 10.0 * count + bonus + Knowledge.W_ADJ_OBSTACLE * adjCount;
+    }
+
+    /** Препятствие, которое ломается совпадением рядом. */
+    private static boolean breakable(int t) {
+        return t == Board.CRATE || t == Board.BLOCK;
+    }
+
+    /** Бонус за бустер в клетке (r,c): ракета бьёт по строке/столбцу, бомба - в радиусе 2. */
+    private static double nutBonus(int r, int c, List<int[]> nuts) {
+        double b = 0;
+        for (int[] n : nuts) {
+            int dr = Math.abs(n[0] - r), dc = Math.abs(n[1] - c);
+            if (dr == 0 || dc == 0 || (dr <= 2 && dc <= 2)) b += Knowledge.W_NUT_POWERUP;
+        }
+        return b;
     }
 }

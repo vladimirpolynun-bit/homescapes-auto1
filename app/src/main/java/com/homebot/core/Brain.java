@@ -10,9 +10,12 @@ import java.util.Set;
  * Мозг бота: получает кадр экрана, возвращает следующее действие (тап, свайп или ожидание).
  * Не зависит от Android, поэтому проверяется обычными тестами на скриншотах.
  *
- * Цикл: карта -> тап по зелёной кнопке справа внизу -> окно уровня "Играть" или окно
- * головоломки "Пропустить" -> игра: ищем лучший ход и свайпаем -> уровень закончился ->
+ * Цикл: карта -> тап по кнопке справа внизу -> окно уровня "Играть" или окно головоломки
+ * "Пропустить" -> игра: ищем лучший ход и свайпаем -> уровень закончился ->
  * анимации награды (много тапов) -> снова карта.
+ *
+ * Скорость: сам Brain не ждёт лишнего (waitMs около нуля). Темп задаёт служба: скриншоты не чаще
+ * минимального интервала Android (около 340 мс).
  */
 public final class Brain {
 
@@ -60,24 +63,25 @@ public final class Brain {
 
     // Способы сделать ход: 0 - быстрый свайп, 1 - медленный свайп, 2 - два тапа подряд.
     private static final int MODES = 3;
+    /** Сколько клеток может отличаться между соседними кадрами из-за подсказок игры, бликов и т.п. */
+    private static final int NOISE = 4;
 
     private final Random rnd;
     private final Set<String> blacklist = new HashSet<>();
+    private int[][] blacklistBase;
 
     // состояние уровня
     private boolean inLevel;
     private int outFrames;
-    private boolean haveLastSig;
-    private int lastSig;
+    private int[][] lastGrid;
     private MoveFinder.Move pending;
-    private int sigBefore;
+    private int[][] beforeGrid;
     private int unchanged;
     private int pendWait;
     private int idleWait;
     private int fails;
     private int mode;
     private int noMoves;
-    private int boardMissing;
 
     // общая статистика
     private int moves;
@@ -86,9 +90,7 @@ public final class Brain {
     private int failedMoves;
 
     // состояние вне уровня
-    private int mapTick;
     private int unknownFrames;
-    private int popupFrames;
     private String status = "Ожидание";
 
     public Brain(long seed) {
@@ -105,33 +107,26 @@ public final class Brain {
         if (s == Vision.Screen.LEVEL) {
             outFrames = 0;
             inLevel = true;
-            mapTick = 0;
             unknownFrames = 0;
-            popupFrames = 0;
             return onLevel(f);
         }
         leaveLevel();
         switch (s) {
             case POPUP_PUZZLE:
                 unknownFrames = 0;
-                popupFrames = 0;
                 status = "Головоломка: пропускаю";
-                return Action.tap(f.x(1020), f.y(945), 800, "skip puzzle");
+                return Action.tap(f.x(1020), f.y(945), 500, "skip puzzle");
             case POPUP_LEVEL:
                 unknownFrames = 0;
-                popupFrames = 0;
                 status = "Запускаю уровень";
-                return Action.tap(f.x(1200), f.y(945), 1200, "play level");
+                return Action.tap(f.x(1200), f.y(945), 900, "play level");
             case MAP:
                 unknownFrames = 0;
-                popupFrames = 0;
                 return onMap(f);
             case POPUP_OTHER:
-                popupFrames++;
                 status = "Неизвестное окно";
                 return onUnknown(f, true);
             default:
-                popupFrames = 0;
                 return onUnknown(f, false);
         }
     }
@@ -145,8 +140,10 @@ public final class Brain {
             inLevel = false;
             if (movesThisLevel >= 3) levels++;
             movesThisLevel = 0;
-            haveLastSig = false;
+            lastGrid = null;
             pending = null;
+            beforeGrid = null;
+            blacklistBase = null;
             unchanged = 0;
             pendWait = 0;
             idleWait = 0;
@@ -157,31 +154,30 @@ public final class Brain {
     }
 
     private Action onMap(Frame f) {
-        mapTick++;
         status = "Карта: жму кнопку уровня";
         // Жмём кнопку уровня/головоломки в правом нижнем углу. Много быстрых тапов
         // подряд заодно пропускают анимацию наград (монеты, +10 и т.п.).
-        return Action.tap(f.x(2210), f.y(975), 420, "map level button");
+        return Action.tap(f.x(2210), f.y(975), 200, "map level button");
     }
 
     private Action onUnknown(Frame f, boolean popup) {
         unknownFrames++;
-        if (unknownFrames < 8) {
+        if (unknownFrames < 6) {
             if (!popup) status = "Жду (загрузка/анимация)";
-            return Action.wait(450, "unknown wait");
+            return Action.wait(100, "unknown wait");
         }
-        if (unknownFrames > 80) {
+        if (unknownFrames > 120) {
             status = "Игра не видна. Открой игру";
-            return Action.wait(1500, "idle: game not visible");
+            return Action.wait(1200, "idle: game not visible");
         }
         status = "Пропускаю анимацию/окно";
         int[] btn = Vision.findGreenButton(f);
         int k = unknownFrames % 4;
         if (btn != null && k != 3) {
-            return Action.tap(btn[0], btn[1], 500, "generic green button");
+            return Action.tap(btn[0], btn[1], 150, "generic green button");
         }
-        if (k == 3) return Action.tap(f.x(1200), f.y(950), 400, "generic bottom tap");
-        return Action.tap(f.x(1200), f.y(540), 400, "generic center tap");
+        if (k == 3) return Action.tap(f.x(1200), f.y(950), 150, "generic bottom tap");
+        return Action.tap(f.x(1200), f.y(540), 150, "generic center tap");
     }
 
     // ------------------------------------------------------------------------------------------
@@ -189,69 +185,74 @@ public final class Brain {
     private Action onLevel(Frame f) {
         Board b = Vision.parseBoard(f);
         if (b == null) {
-            boardMissing++;
             status = "Уровень: ищу поле";
-            return Action.wait(400, "board not found");
+            return Action.wait(0, "board not found");
         }
-        boardMissing = 0;
-        int sig = b.signature();
-        boolean same = haveLastSig && sig == lastSig;
-        haveLastSig = true;
-        lastSig = sig;
-        boolean stable = same && b.gravityOk();
+        int[][] cur = b.g;
+        // "Спокойное" поле: два соседних кадра почти одинаковы (допускаем шум от подсказок) и ничего не висит в воздухе.
+        boolean calm = lastGrid != null && Board.diff(lastGrid, cur) <= NOISE;
+        lastGrid = Board.copyOf(cur);
+        boolean stable = calm && b.gravityOk();
 
         if (pending != null) {
-            if (sig == sigBefore) {
+            MoveFinder.Move m = pending;
+            boolean changed = Board.diff(beforeGrid, cur) >= 3
+                    || (cur[m.r1][m.c1] != beforeGrid[m.r1][m.c1] && cur[m.r2][m.c2] != beforeGrid[m.r2][m.c2]);
+            if (!changed) {
                 unchanged++;
                 if (unchanged < 3) {
                     status = "Уровень: жду реакции";
-                    return Action.wait(450, "await reaction");
+                    return Action.wait(0, "await reaction");
                 }
                 // Ход не сработал (игра вернула фишки обратно или жест не принят).
-                blacklist.add(key(sigBefore, pending));
+                blacklist.add(m.key());
                 failedMoves++;
                 fails++;
                 if (fails % 4 == 0) mode = (mode + 1) % MODES; // пробуем другой способ жеста
                 pending = null;
                 pendWait = 0;
-                haveLastSig = false;
+                lastGrid = null;
                 idleWait = 0;
-                // дальше выберем следующий ход (после стабилизации ниже)
-                return Action.wait(150, "move failed");
-            } else {
-                if (!stable && pendWait < 14) {
-                    pendWait++;
-                    status = "Уровень: жду, пока всё упадёт";
-                    return Action.wait(350, "settling");
-                }
-                moves++;
-                movesThisLevel++;
-                fails = 0;
-                pending = null;
-                pendWait = 0;
+                return Action.wait(0, "move failed");
             }
+            if (!stable && pendWait < 12) {
+                pendWait++;
+                status = "Уровень: жду, пока всё упадёт";
+                return Action.wait(0, "settling");
+            }
+            moves++;
+            movesThisLevel++;
+            fails = 0;
+            pending = null;
+            pendWait = 0;
         }
 
-        if (!stable && idleWait < 14) {
+        if (!stable && idleWait < 8) {
             idleWait++;
             status = "Уровень: жду стабилизации";
-            return Action.wait(300, "wait stable");
+            return Action.wait(0, "wait stable");
         }
         idleWait = 0;
 
-        List<MoveFinder.Move> ranked = MoveFinder.rank(b.g, rnd);
+        // Чёрный список ходов относится к конкретному положению поля.
+        if (blacklistBase == null || Board.diff(blacklistBase, cur) > NOISE) {
+            blacklist.clear();
+            blacklistBase = Board.copyOf(cur);
+        }
+
+        List<MoveFinder.Move> ranked = MoveFinder.rank(cur, rnd);
         MoveFinder.Move pick = null;
         for (MoveFinder.Move m : ranked) {
-            if (!blacklist.contains(key(sig, m))) {
+            if (!blacklist.contains(m.key())) {
                 pick = m;
                 break;
             }
         }
         if (pick == null) {
-            List<MoveFinder.Move> all = MoveFinder.allSwaps(b.g);
+            List<MoveFinder.Move> all = MoveFinder.allSwaps(cur);
             Collections.shuffle(all, rnd);
             for (MoveFinder.Move m : all) {
-                if (!blacklist.contains(key(sig, m))) {
+                if (!blacklist.contains(m.key())) {
                     pick = m;
                     break;
                 }
@@ -264,27 +265,22 @@ public final class Brain {
                 noMoves = 0;
             }
             status = "Уровень: нет ходов, жду";
-            return Action.wait(1200, "no moves");
+            return Action.wait(800, "no moves");
         }
         noMoves = 0;
 
         pending = pick;
-        sigBefore = sig;
+        beforeGrid = Board.copyOf(cur);
         unchanged = 0;
         pendWait = 0;
-        haveLastSig = false;
-        if (blacklist.size() > 3000) blacklist.clear();
+        lastGrid = null;
 
         int x1 = (int) Math.round(b.cx(pick.c1)), y1 = (int) Math.round(b.cy(pick.r1));
         int x2 = (int) Math.round(b.cx(pick.c2)), y2 = (int) Math.round(b.cy(pick.r2));
         status = "Играю | ходов " + moves + " | уровней " + levels;
         String note = "move " + pick;
-        if (mode == 0) return Action.swipe(x1, y1, x2, y2, 160, 650, note);
-        if (mode == 1) return Action.swipe(x1, y1, x2, y2, 380, 750, note);
-        return Action.tapTap(x1, y1, x2, y2, 700, note);
-    }
-
-    private static String key(int sig, MoveFinder.Move m) {
-        return sig + ":" + m.key();
+        if (mode == 0) return Action.swipe(x1, y1, x2, y2, 130, 0, note);
+        if (mode == 1) return Action.swipe(x1, y1, x2, y2, 380, 0, note);
+        return Action.tapTap(x1, y1, x2, y2, 0, note);
     }
 }

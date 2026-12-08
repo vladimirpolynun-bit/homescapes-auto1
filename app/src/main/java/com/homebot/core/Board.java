@@ -9,7 +9,9 @@ package com.homebot.core;
 public final class Board {
     public static final int EMPTY = -1;
     public static final int SPECIAL = -2;
-    public static final int BLOCK = -3;
+    public static final int BLOCK = -3;   // неопознанное препятствие
+    public static final int CRATE = -4;   // коробка/ящик: ломается совпадениями рядом
+    public static final int NUT = -5;     // орех: ломается только взрывом бустера рядом
 
     public final int rows;
     public final int cols;
@@ -41,6 +43,11 @@ public final class Board {
         return t >= 0;
     }
 
+    /** Любое препятствие (то, что нельзя двигать). */
+    public static boolean isObstacle(int t) {
+        return t <= BLOCK;
+    }
+
     public static boolean canSwap(int t) {
         return t >= 0 || t == SPECIAL;
     }
@@ -54,6 +61,24 @@ public final class Board {
             }
         }
         return h;
+    }
+
+    /** Сколько клеток отличается от другого поля (при разных размерах - очень много). */
+    public static int diff(int[][] a, int[][] b) {
+        if (a == null || b == null || a.length != b.length || a[0].length != b[0].length) return 1 << 20;
+        int n = 0;
+        for (int r = 0; r < a.length; r++) {
+            for (int c = 0; c < a[0].length; c++) {
+                if (a[r][c] != b[r][c]) n++;
+            }
+        }
+        return n;
+    }
+
+    public static int[][] copyOf(int[][] g) {
+        int[][] o = new int[g.length][];
+        for (int i = 0; i < g.length; i++) o[i] = g[i].clone();
+        return o;
     }
 
     /** true, если нет фишек, зависших над пустой клеткой (то есть падение закончилось). */
@@ -85,6 +110,8 @@ public final class Board {
                 if (t == EMPTY) ch = '.';
                 else if (t == SPECIAL) ch = '*';
                 else if (t == BLOCK) ch = '#';
+                else if (t == CRATE) ch = 'X';
+                else if (t == NUT) ch = 'N';
                 else ch = (char) ('A' + t);
                 sb.append(ch).append(' ');
             }
