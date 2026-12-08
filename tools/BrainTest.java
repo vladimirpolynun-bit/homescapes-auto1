@@ -1,0 +1,321 @@
+import com.homebot.core.*;
+import com.homebot.core.Frame;
+
+import javax.imageio.ImageIO;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.util.*;
+import java.util.List;
+
+/**
+ * 1) Мозг на реальных скриншотах: какое действие выбирает на каждом экране.
+ * 2) Независимость от разрешения (масштабированные скриншоты).
+ * 3) Полный цикл на синтетическом экране: карта -> головоломка -> карта -> уровень -> играть -> ... -> карта,
+ *    в том числе когда игра не принимает быстрые свайпы.
+ */
+public class BrainTest {
+    static int failures = 0;
+
+    static void check(boolean ok, String what) {
+        System.out.println((ok ? "  OK   " : "  FAIL ") + what);
+        if (!ok) failures++;
+    }
+
+    static Frame load(String path) throws Exception {
+        BufferedImage img = ImageIO.read(new File(path));
+        return fromImage(img);
+    }
+
+    static Frame fromImage(BufferedImage img) {
+        int w = img.getWidth(), h = img.getHeight();
+        int[] px = new int[w * h];
+        img.getRGB(0, 0, w, h, px, 0, w);
+        return new Frame(px, w, h);
+    }
+
+    static BufferedImage scale(BufferedImage src, int w, int h) {
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = out.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(src, 0, 0, w, h, null);
+        g.dispose();
+        return out;
+    }
+
+    // ======================= синтетический экран =======================
+    static final Color TILE = new Color(154, 175, 222), LINE = new Color(166, 186, 223);
+    static final Color[] PIECE = {new Color(205, 40, 40), new Color(250, 215, 20), new Color(30, 170, 50),
+            new Color(240, 40, 200), new Color(40, 100, 230)};
+
+    enum Mode { LEVEL, MAP, POPUP_PUZZLE, POPUP_LEVEL }
+
+    static class SimEnv {
+        final Random rnd = new Random(7);
+        Mode mode = Mode.MAP;
+        int[][] board;
+        final int R = 9, C = 9;
+        final double X0 = 732, Y0 = 54, P = 108;
+        List<int[][]> queue = new ArrayList<>();
+        int levelMoves, goalMoves = 25;
+        boolean firstPuzzle = true;
+        int levelsDone = 0;
+        int minSwipeMs;     // свайпы быстрее этого игра игнорирует
+        boolean allowSwipe = true;
+        int rejected = 0, accepted = 0;
+
+        SimEnv(int minSwipeMs, boolean allowSwipe) {
+            this.minSwipeMs = minSwipeMs;
+            this.allowSwipe = allowSwipe;
+        }
+
+        void newLevel() {
+            board = MoveSimTest.randomBoard(rnd, R, C, true, true);
+            queue.clear();
+            queue.add(board);
+            levelMoves = 0;
+        }
+
+        Frame render() {
+            BufferedImage img = new BufferedImage(2400, 1080, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = img.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(new Color(120, 90, 70));
+            g.fillRect(0, 0, 2400, 1080);
+            if (mode == Mode.LEVEL) {
+                g.setColor(new Color(193, 64, 58));
+                g.fillRect(90, 300, 300, 600);
+                g.fillRect(2060, 40, 240, 1000);
+                int[][] b = queue.size() > 1 ? queue.remove(0) : queue.get(0);
+                drawBoard(g, b);
+            } else if (mode == Mode.MAP) {
+                g.setColor(new Color(100, 160, 60));
+                g.fillRect(0, 0, 2400, 1080);
+                g.setColor(new Color(30, 230, 10));
+                g.fillRect(2200, 30, 110, 70);
+                g.fillRect(2130, 890, 170, 160);
+            } else {
+                g.setColor(new Color(20, 20, 20));
+                g.fillRect(0, 0, 2400, 1080);
+                g.setColor(new Color(250, 230, 220));
+                g.fillRect(760, 120, 880, 760);
+                if (mode == Mode.POPUP_PUZZLE) {
+                    g.setColor(new Color(30, 150, 255));
+                    g.fillRect(870, 900, 300, 100);
+                    g.setColor(new Color(30, 220, 10));
+                    g.fillRect(1230, 900, 310, 100);
+                } else {
+                    g.setColor(new Color(30, 220, 10));
+                    g.fillRect(970, 880, 470, 130);
+                }
+            }
+            g.dispose();
+            return fromImage(img);
+        }
+
+        void drawBoard(Graphics2D g, int[][] b) {
+            g.setColor(new Color(116, 133, 177));
+            g.fillRoundRect((int) X0 - 20, (int) Y0 - 14, (int) (C * P) + 40, (int) (R * P) + 28, 30, 30);
+            for (int r = 0; r < R; r++) {
+                for (int c = 0; c < C; c++) {
+                    int x = (int) (X0 + c * P), y = (int) (Y0 + r * P);
+                    g.setColor(LINE);
+                    g.fillRect(x - 6, y - 6, (int) P + 12, (int) P + 12);
+                    g.setColor(TILE);
+                    g.fillRoundRect(x + 4, y + 4, (int) P - 8, (int) P - 8, 18, 18);
+                }
+            }
+            for (int r = 0; r < R; r++) {
+                for (int c = 0; c < C; c++) {
+                    int t = b[r][c];
+                    int cx = (int) (X0 + (c + 0.5) * P), cy = (int) (Y0 + (r + 0.5) * P);
+                    if (t >= 0) {
+                        g.setColor(PIECE[t % PIECE.length]);
+                        g.fillOval(cx - 46, cy - 46, 92, 92);
+                        g.setColor(new Color(255, 255, 255, 120));
+                        g.fillOval(cx - 26, cy - 34, 30, 18);
+                    } else if (t == Board.SPECIAL) {
+                        g.setColor(new Color(130, 60, 200));
+                        g.fillOval(cx - 44, cy - 44, 88, 88);
+                        g.setColor(new Color(250, 220, 40));
+                        g.fillRect(cx - 40, cy - 6, 80, 12);
+                    } else if (t == Board.BLOCK) {
+                        g.setColor(new Color(241, 209, 136));
+                        g.fillRect((int) (X0 + c * P), (int) (Y0 + r * P), (int) P, (int) P);
+                    }
+                }
+            }
+        }
+
+        int[] cellAt(int x, int y) {
+            int c = (int) Math.floor((x - X0) / P), r = (int) Math.floor((y - Y0) / P);
+            if (r < 0 || c < 0 || r >= R || c >= C) return null;
+            return new int[]{r, c};
+        }
+
+        void apply(Brain.Action a) {
+            switch (a.kind) {
+                case WAIT:
+                    return;
+                case TAP:
+                    onTap(a.x1, a.y1);
+                    return;
+                case SWIPE:
+                    if (mode == Mode.LEVEL) {
+                        if (!allowSwipe || a.durationMs < minSwipeMs) {
+                            rejected++;
+                            return;
+                        }
+                        trySwap(cellAt(a.x1, a.y1), cellAt(a.x2, a.y2));
+                    }
+                    return;
+                case TAPTAP:
+                    if (mode == Mode.LEVEL) trySwap(cellAt(a.x1, a.y1), cellAt(a.x2, a.y2));
+                    return;
+            }
+        }
+
+        void onTap(int x, int y) {
+            if (mode == Mode.MAP && x > 2130 && y > 890) {
+                mode = firstPuzzle ? Mode.POPUP_PUZZLE : Mode.POPUP_LEVEL;
+            } else if (mode == Mode.POPUP_PUZZLE && x >= 870 && x <= 1170 && y >= 900 && y <= 1000) {
+                firstPuzzle = false;
+                mode = Mode.MAP;
+            } else if (mode == Mode.POPUP_LEVEL && x >= 970 && x <= 1440 && y >= 880 && y <= 1010) {
+                mode = Mode.LEVEL;
+                newLevel();
+            }
+        }
+
+        void trySwap(int[] a, int[] b) {
+            if (a == null || b == null) return;
+            if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) != 1) return;
+            int ta = board[a[0]][a[1]], tb = board[b[0]][b[1]];
+            if (!Board.canSwap(ta) || !Board.canSwap(tb) || (ta >= 0 && ta == tb)) return;
+            int[][] cur = copy(board);
+            cur[a[0]][a[1]] = tb;
+            cur[b[0]][b[1]] = ta;
+            int[][] work = copy(cur);
+            boolean ok = MoveSimTest.resolve(work, rnd) || ta == Board.SPECIAL || tb == Board.SPECIAL;
+            if (ta == Board.SPECIAL || tb == Board.SPECIAL) {
+                // бустер: в симуляторе просто чистим бустер и пару клеток
+                work = copy(cur);
+                work[a[0]][a[1]] = rnd.nextInt(5);
+                work[b[0]][b[1]] = rnd.nextInt(5);
+                MoveSimTest.resolve(work, rnd);
+            }
+            queue.clear();
+            if (!ok) {
+                queue.add(cur);                   // показали обмен
+                queue.add(board);                 // вернули назад
+                return;
+            }
+            accepted++;
+            // кадры: обмен -> дыры над убранными (падение) -> итог
+            int[][] holes = copy(cur);
+            for (int r = 0; r < R; r++) {
+                for (int c = 0; c < C; c++) {
+                    if (holes[r][c] >= 0 && work[r][c] != cur[r][c] && rnd.nextInt(3) == 0) holes[r][c] = Board.EMPTY;
+                }
+            }
+            queue.add(cur);
+            queue.add(holes);
+            queue.add(work);
+            board = work;
+            levelMoves++;
+            if (levelMoves >= goalMoves) {
+                queue.add(work);
+                mode = Mode.MAP;
+                levelsDone++;
+            }
+        }
+
+        static int[][] copy(int[][] g) {
+            int[][] o = new int[g.length][];
+            for (int i = 0; i < g.length; i++) o[i] = g[i].clone();
+            return o;
+        }
+    }
+
+    static void runCycle(String title, SimEnv env, int levelsWanted, int maxIter) {
+        Brain brain = new Brain(99);
+        int iter = 0;
+        Map<String, Integer> notes = new TreeMap<>();
+        while (env.levelsDone < levelsWanted && iter < maxIter) {
+            Frame f = env.render();
+            Brain.Action a = brain.next(f);
+            notes.merge(a.kind.name(), 1, Integer::sum);
+            env.apply(a);
+            iter++;
+        }
+        System.out.println(title + ": iterations=" + iter + " levelsDone=" + env.levelsDone + " accepted=" + env.accepted
+                + " rejectedSwipes=" + env.rejected + " brain.moves=" + brain.moves() + " brain.failed=" + brain.failedMoves()
+                + " actions=" + notes);
+        check(env.levelsDone >= levelsWanted, title + ": прошёл " + levelsWanted + " уровней подряд без застревания");
+    }
+
+    public static void main(String[] args) throws Exception {
+        String dir = args[0];
+
+        // ---- 1) реальные скриншоты
+        System.out.println("== Реальные скриншоты ==");
+        {
+            Brain b = new Brain(1);
+            Brain.Action a = b.next(load(dir + "/14135.jpg"));
+            System.out.println("14135 (головоломка): " + a);
+            check(a.kind == Brain.Kind.TAP && Math.abs(a.x1 - 1020) < 15 && Math.abs(a.y1 - 945) < 15, "на головоломке жмёт 'Пропустить'");
+
+            b = new Brain(1);
+            a = b.next(load(dir + "/14131.jpg"));
+            System.out.println("14131 (окно уровня): " + a);
+            check(a.kind == Brain.Kind.TAP && Math.abs(a.x1 - 1200) < 15 && Math.abs(a.y1 - 945) < 15, "на окне уровня жмёт 'Играть'");
+
+            b = new Brain(1);
+            a = b.next(load(dir + "/14130.jpg"));
+            System.out.println("14130 (карта): " + a);
+            check(a.kind == Brain.Kind.TAP && a.x1 > 2100 && a.y1 > 900, "на карте жмёт кнопку уровня справа внизу");
+
+            b = new Brain(1);
+            a = b.next(load(dir + "/14134.jpg"));
+            System.out.println("14134 (карта с анимацией наград): " + a);
+            check(a.kind == Brain.Kind.TAP && a.x1 > 2100 && a.y1 > 900, "на карте с анимацией тоже жмёт (пропуск анимации)");
+
+            b = new Brain(1);
+            Frame lf = load(dir + "/14132.jpg");
+            Brain.Action a1 = b.next(lf);
+            Brain.Action a2 = b.next(lf);
+            Brain.Action a3 = b.next(lf);
+            System.out.println("14132 (уровень): 1) " + a1 + "\n                 2) " + a2 + "\n                 3) " + a3);
+            check(a1.kind == Brain.Kind.WAIT, "первый кадр уровня: ждёт стабилизации");
+            check(a3.kind == Brain.Kind.SWIPE || a2.kind == Brain.Kind.SWIPE, "на стабильном поле делает свайп");
+        }
+
+        // ---- 2) масштабирование
+        System.out.println("== Другие разрешения ==");
+        int[][] sizes = {{1920, 864}, {3200, 1440}, {1600, 720}};
+        String[] names = {"14130.jpg", "14131.jpg", "14132.jpg", "14135.jpg"};
+        String[] expect = {"MAP", "POPUP_LEVEL", "LEVEL", "POPUP_PUZZLE"};
+        BufferedImage orig132 = ImageIO.read(new File(dir + "/14132.jpg"));
+        Board ref = Vision.parseBoard(fromImage(orig132));
+        for (int[] sz : sizes) {
+            for (int i = 0; i < names.length; i++) {
+                BufferedImage im = scale(ImageIO.read(new File(dir + "/" + names[i])), sz[0], sz[1]);
+                Frame f = fromImage(im);
+                check(Vision.classify(f).name().equals(expect[i]), sz[0] + "x" + sz[1] + " " + names[i] + " -> " + expect[i]);
+            }
+            Board b = Vision.parseBoard(fromImage(scale(orig132, sz[0], sz[1])));
+            boolean same = b != null && b.rows == ref.rows && b.cols == ref.cols && Arrays.deepEquals(b.g, ref.g);
+            check(same, sz[0] + "x" + sz[1] + " поле 14132 разобрано так же, как в оригинале");
+            if (!same && b != null) System.out.print(b.dump());
+        }
+
+        // ---- 3) полный цикл
+        System.out.println("== Полный цикл на синтетическом экране ==");
+        runCycle("свайпы принимаются", new SimEnv(0, true), 6, 6000);
+        runCycle("игра игнорирует быстрые свайпы (<300мс)", new SimEnv(300, true), 4, 9000);
+        runCycle("игра не принимает свайпы вообще (только тап-тап)", new SimEnv(0, false), 4, 12000);
+
+        System.out.println(failures == 0 ? "ALL BRAIN CHECKS PASSED" : (failures + " FAILURES"));
+        System.exit(failures == 0 ? 0 : 1);
+    }
+}

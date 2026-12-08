@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Homescapes Авто</string>
+    <string name="service_desc">Делает скриншоты экрана и нажимает на нём, чтобы автоматически проходить уровни. Работает только после нажатия «Старт».</string>
+</resources>

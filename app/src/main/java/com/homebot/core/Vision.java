@@ -1,0 +1,374 @@
+package com.homebot.core;
+
+/**
+ * Распознавание экрана по пикселям: какой сейчас экран игры и что лежит на поле.
+ * Опорные координаты заданы для 2400x1080 (Samsung S21 Ultra, FHD+, альбомная ориентация)
+ * и автоматически масштабируются.
+ */
+public final class Vision {
+    private Vision() {}
+
+    public enum Screen { LEVEL, MAP, POPUP_LEVEL, POPUP_PUZZLE, POPUP_OTHER, UNKNOWN }
+
+    // Цвет клетки поля (светло-сиреневый) и допуск. Линии сетки (166,186,223) попадают в тот же допуск.
+    private static final int TILE_R = 154, TILE_G = 175, TILE_B = 222, TILE_TOL = 15;
+
+    // Классы цвета фишек по оттенку.
+    public static final int C_RED = 0, C_ORANGE = 1, C_YELLOW = 2, C_GREEN = 3,
+            C_TEAL = 4, C_BLUE = 5, C_PURPLE = 6, C_PINK = 7;
+
+    private interface Pred { boolean test(int c); }
+
+    private static boolean tileish(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return Math.abs(r - TILE_R) <= TILE_TOL && Math.abs(g - TILE_G) <= TILE_TOL
+                && Math.abs(b - TILE_B) <= TILE_TOL;
+    }
+
+    private static boolean vividGreen(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return g >= 170 && r <= 110 && b <= 90 && g - r >= 90;
+    }
+
+    private static boolean skipBlue(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return b >= 220 && r <= 90 && g >= 110 && g <= 200;
+    }
+
+    private static boolean panelRed(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return r >= 140 && g <= 100 && b <= 95 && r - g >= 80;
+    }
+
+    private static boolean dark(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return (r + g + b) < 210; // средняя яркость < 70
+    }
+
+    /** Доля пикселей в прямоугольнике (опорные координаты), удовлетворяющих условию. */
+    private static double frac(Frame f, int rx1, int ry1, int rx2, int ry2, int refStep, Pred p) {
+        int x1 = clamp(f.x(rx1), 0, f.w - 1);
+        int x2 = clamp(f.x(rx2), 0, f.w);
+        int y1 = clamp(f.y(ry1), 0, f.h - 1);
+        int y2 = clamp(f.y(ry2), 0, f.h);
+        int step = Math.max(1, (int) Math.round(refStep * f.w / Frame.REF_W));
+        int total = 0, hit = 0;
+        for (int y = y1; y < y2; y += step) {
+            int base = y * f.w;
+            for (int x = x1; x < x2; x += step) {
+                total++;
+                if (p.test(f.px[base + x])) hit++;
+            }
+        }
+        return total == 0 ? 0 : (double) hit / total;
+    }
+
+    private static int clamp(int v, int lo, int hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    /** Определяет, какой сейчас экран. */
+    public static Screen classify(Frame f) {
+        double dimL = frac(f, 0, 120, 150, 900, 3, Vision::dark);
+        // левый верх занимает наше плавающее окошко, поэтому берём полосу правее него
+        double dimTop = frac(f, 700, 0, 2400, 40, 4, Vision::dark);
+        if (dimL >= 0.85 && dimTop >= 0.85) {
+            // Затемнённый фон => открыто окно (попап).
+            if (frac(f, 880, 900, 1160, 990, 3, Vision::skipBlue) >= 0.30) return Screen.POPUP_PUZZLE;
+            if (frac(f, 1000, 890, 1400, 990, 3, Vision::vividGreen) >= 0.25) return Screen.POPUP_LEVEL;
+            return Screen.POPUP_OTHER;
+        }
+        double redR = frac(f, 2070, 60, 2290, 1000, 4, Vision::panelRed);
+        double redL = frac(f, 100, 420, 380, 740, 4, Vision::panelRed);
+        double tile = frac(f, 560, 30, 1860, 1050, 4, Vision::tileish);
+        if (redR >= 0.30 && redL >= 0.10 && tile >= 0.05) return Screen.LEVEL;
+        if (frac(f, 2180, 20, 2330, 110, 2, Vision::vividGreen) >= 0.12) return Screen.MAP;
+        return Screen.UNKNOWN;
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Разбор поля
+    // ------------------------------------------------------------------------------------------
+
+    /** Разбирает поле на экране уровня. Возвращает null, если поле найти не удалось. */
+    public static Board parseBoard(Frame f) {
+        final int W = f.w, H = f.h;
+        final int xa = (int) (W * 0.17), xb = (int) (W * 0.855);
+
+        // Светлые линии между клетками образуют регулярную решётку. Находим её шаг и сдвиг
+        // по проекциям линий - так не мешают ящики, орехи и дыры в форме поля.
+        int[] colL = new int[W];
+        int[] rowL = new int[H];
+        for (int y = 0; y < H; y++) {
+            int base = y * W;
+            for (int x = xa; x < xb; x++) {
+                if (lineish(f.px[base + x])) {
+                    colL[x]++;
+                    rowL[y]++;
+                }
+            }
+        }
+        double[] cs = smooth(colL, 2);
+        double[] rs = smooth(rowL, 2);
+        double pitch0 = H / 10.0;
+
+        double[] cb = combSearch(cs, xa, xb, pitch0 * 0.60, pitch0 * 1.15, 0.25);
+        if (cb == null) return null;
+        double pitch = cb[0];
+        double phaseX = cb[1];
+        // Строки: шаг тот же (клетки квадратные), уточняем в пределах +-1.5%.
+        double[] rb = combSearch(rs, 0, H, pitch * 0.985, pitch * 1.015, 0.1);
+        if (rb == null) return null;
+        double pitchY = rb[0];
+        double phaseY = rb[1];
+        pitch = (pitch + pitchY) / 2.0;
+
+        // Решётка клеток: границы в phase + k*pitch, берём клетки целиком внутри области поиска.
+        int kx0 = (int) Math.ceil((xa - 6 - phaseX) / pitch);
+        int kx1 = (int) Math.floor((xb + 6 - phaseX) / pitch) - 1;
+        int ky0 = (int) Math.ceil((-6 - phaseY) / pitch);
+        int ky1 = (int) Math.floor((H + 6 - phaseY) / pitch) - 1;
+        int cols = kx1 - kx0 + 1, rows = ky1 - ky0 + 1;
+        if (cols < 2 || rows < 2 || cols > 24 || rows > 24) return null;
+
+        int[][] g = new int[rows][cols];
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) {
+                double cx = phaseX + (kx0 + c + 0.5) * pitch;
+                double cy = phaseY + (ky0 + r + 0.5) * pitch;
+                g[r][c] = classifyCell(f, cx, cy, pitch);
+            }
+        }
+
+        // Обрезаем края, где одни непроходимые клетки (фон за пределами поля).
+        int top = 0, bottom = rows - 1, left = 0, right = cols - 1;
+        while (top <= bottom && rowAllBlock(g, top, left, right)) top++;
+        while (bottom >= top && rowAllBlock(g, bottom, left, right)) bottom--;
+        while (left <= right && colAllBlock(g, left, top, bottom)) left++;
+        while (right >= left && colAllBlock(g, right, top, bottom)) right--;
+        if (top > bottom || left > right) return null;
+        int nr = bottom - top + 1, nc = right - left + 1;
+        if (nr < 2 || nc < 2) return null;
+        int[][] out = new int[nr][nc];
+        int live = 0;
+        for (int r = 0; r < nr; r++) {
+            for (int c = 0; c < nc; c++) {
+                out[r][c] = g[top + r][left + c];
+                if (out[r][c] != Board.BLOCK) live++;
+            }
+        }
+        if (live < 4) return null;
+        double x0 = phaseX + (kx0 + left) * pitch;
+        double y0 = phaseY + (ky0 + top) * pitch;
+        return new Board(nr, nc, x0, y0, pitch, out);
+    }
+
+    private static boolean rowAllBlock(int[][] g, int r, int c0, int c1) {
+        for (int c = c0; c <= c1; c++) if (g[r][c] != Board.BLOCK) return false;
+        return true;
+    }
+
+    private static boolean colAllBlock(int[][] g, int c, int r0, int r1) {
+        for (int r = r0; r <= r1; r++) if (g[r][c] != Board.BLOCK) return false;
+        return true;
+    }
+
+    private static boolean lineish(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return Math.abs(r - 166) <= 6 && Math.abs(g - 186) <= 6 && Math.abs(b - 223) <= 6;
+    }
+
+    private static double[] smooth(int[] a, int rad) {
+        double[] out = new double[a.length];
+        for (int i = 0; i < a.length; i++) {
+            double s = 0;
+            int n = 0;
+            for (int d = -rad; d <= rad; d++) {
+                int j = i + d;
+                if (j >= 0 && j < a.length) {
+                    s += a[j];
+                    n++;
+                }
+            }
+            out[i] = s / n;
+        }
+        return out;
+    }
+
+    /**
+     * Ищет "гребёнку" с шагом p в [pMin, pMax] и сдвигом phase, у которой зубья попадают на максимум проекции.
+     * Возвращает {pitch, phase} или null, если линий почти нет.
+     */
+    private static double[] combSearch(double[] proj, int from, int to, double pMin, double pMax, double pStep) {
+        double bestScore = -1, bestP = 0, bestPh = 0;
+        double total = 0;
+        for (int i = from; i < to; i++) total += proj[i];
+        if (total < 50) return null;
+        for (double p = pMin; p <= pMax + 1e-9; p += pStep) {
+            for (double ph = 0; ph < p; ph += 0.5) {
+                double sum = 0;
+                int teeth = 0;
+                for (double x = ph; x < to; x += p) {
+                    int xi = (int) Math.round(x);
+                    if (xi < from) continue;
+                    if (xi >= to) break;
+                    sum += proj[xi];
+                    teeth++;
+                }
+                if (teeth < 3) continue;
+                if (sum > bestScore) {
+                    bestScore = sum;
+                    bestP = p;
+                    bestPh = ph;
+                }
+            }
+        }
+        if (bestScore < 100) return null;
+        return new double[]{bestP, bestPh};
+    }
+
+    /** Классификация одной клетки: цвет 0..7, EMPTY, SPECIAL или BLOCK. */
+    static int classifyCell(Frame f, double cx, double cy, double pitch) {
+        // 1) Углы клетки. Если в них видна плитка поля, значит клетка - часть поля и фишка круглая.
+        //    Ящики и дыры занимают угол целиком, поэтому считаются непроходимыми (BLOCK).
+        int off = (int) Math.round(pitch * 0.39);
+        int okCorners = 0;
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) {
+                int px = (int) Math.round(cx) + sx * off;
+                int py = (int) Math.round(cy) + sy * off;
+                int tot = 0, hit = 0;
+                for (int dy = -3; dy <= 3; dy++) {
+                    for (int dx = -3; dx <= 3; dx++) {
+                        int x = px + dx, y = py + dy;
+                        if (x < 0 || y < 0 || x >= f.w || y >= f.h) continue;
+                        tot++;
+                        if (tileish(f.px[y * f.w + x])) hit++;
+                    }
+                }
+                if (tot > 0 && hit >= 0.6 * tot) okCorners++;
+            }
+        }
+        if (okCorners < 2) {
+            // Фишку могут закрывать соседние ящики или свечение подсказки - проверяем ещё кольцо вокруг фишки.
+            int ringHit = 0, ringTot = 0;
+            double rr = pitch * 0.50;
+            for (int k = 0; k < 24; k++) {
+                double ang = 2 * Math.PI * k / 24.0;
+                int x = (int) Math.round(cx + rr * Math.cos(ang));
+                int y = (int) Math.round(cy + rr * Math.sin(ang));
+                if (x < 0 || y < 0 || x >= f.w || y >= f.h) continue;
+                ringTot++;
+                if (tileish(f.px[y * f.w + x])) ringHit++;
+            }
+            if (ringTot == 0 || ringHit < 0.30 * ringTot) return Board.BLOCK;
+        }
+
+        // 2) Содержимое круга в центре клетки.
+        int R = (int) Math.round(pitch * 0.37);
+        int icx = (int) Math.round(cx), icy = (int) Math.round(cy);
+        int diskN = 0, fgN = 0, colorful = 0;
+        int[] cnt = new int[8];
+        long[] sumS = new long[8];
+        int[] bins = new int[12];
+        for (int dy = -R; dy <= R; dy++) {
+            int y = icy + dy;
+            if (y < 0 || y >= f.h) continue;
+            for (int dx = -R; dx <= R; dx++) {
+                if (dx * dx + dy * dy > R * R) continue;
+                int x = icx + dx;
+                if (x < 0 || x >= f.w) continue;
+                diskN++;
+                int c = f.px[y * f.w + x];
+                if (tileish(c)) continue;
+                fgN++;
+                int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                int mx = Math.max(r, Math.max(g, b));
+                int mn = Math.min(r, Math.min(g, b));
+                int d = mx - mn;
+                if (mx < 77 || d * 100 < 35 * mx) continue; // не яркий цвет (блики, тени, серое)
+                float h;
+                if (mx == r) {
+                    h = 60f * (g - b) / d;
+                    if (h < 0) h += 360f;
+                } else if (mx == g) {
+                    h = 120f + 60f * (b - r) / d;
+                } else {
+                    h = 240f + 60f * (r - g) / d;
+                }
+                if (h >= 360f) h -= 360f;
+                colorful++;
+                bins[(int) (h / 30f) % 12]++;
+                int cls = hueClass(h);
+                cnt[cls]++;
+                sumS[cls] += (d * 100L) / mx;
+            }
+        }
+        if (diskN == 0) return Board.BLOCK;
+        if (fgN < 0.05 * diskN) return Board.EMPTY;
+        if (colorful < 0.25 * fgN) return Board.BLOCK;
+        long satSum = 0;
+        for (int i = 0; i < 8; i++) satSum += sumS[i];
+        if (satSum < 60L * colorful) return Board.BLOCK; // бледные ячейки (слоты целей) - не фишки
+
+        // Бустеры: фиолетовые (ракета, бомба, самолёт) или многоцветные (шар).
+        if (cnt[C_PURPLE] >= 0.35 * colorful) return Board.SPECIAL;
+        int diverse = 0;
+        for (int i = 0; i < 12; i++) if (bins[i] >= 0.06 * colorful) diverse++;
+        if (diverse >= 4) return Board.SPECIAL;
+
+        int best = -1, bestN = -1;
+        for (int i = 0; i < 8; i++) {
+            if (i == C_PURPLE) continue;
+            if (cnt[i] > bestN) {
+                bestN = cnt[i];
+                best = i;
+            }
+        }
+        if (best == C_ORANGE) {
+            double meanS = sumS[C_ORANGE] / (double) Math.max(1, cnt[C_ORANGE]);
+            if (meanS < 75) return Board.BLOCK; // коричневый орех - не двигается
+        }
+        return best;
+    }
+
+    private static int hueClass(float h) {
+        if (h >= 340f || h < 12f) return C_RED;
+        if (h < 38f) return C_ORANGE;
+        if (h < 75f) return C_YELLOW;
+        if (h < 165f) return C_GREEN;
+        if (h < 200f) return C_TEAL;
+        if (h < 255f) return C_BLUE;
+        if (h < 300f) return C_PURPLE;
+        return C_PINK;
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Вспомогательное для неизвестных экранов
+    // ------------------------------------------------------------------------------------------
+
+    /**
+     * Ищет большую зелёную кнопку (Играть / Далее / Продолжить) в нижней половине экрана.
+     * Возвращает {x, y} центра или null.
+     */
+    public static int[] findGreenButton(Frame f) {
+        int y1 = (int) (f.h * 0.40), y2 = f.h;
+        int step = Math.max(2, f.w / 400);
+        long sx = 0, sy = 0;
+        int n = 0;
+        for (int y = y1; y < y2; y += step) {
+            int base = y * f.w;
+            for (int x = 0; x < f.w; x += step) {
+                if (vividGreen(f.px[base + x])) {
+                    sx += x;
+                    sy += y;
+                    n++;
+                }
+            }
+        }
+        // порог: площадь кнопки не меньше ~ 0.4% экрана
+        int minN = (int) (0.004 * (f.w / (double) step) * ((y2 - y1) / (double) step) * 4);
+        if (n < Math.max(30, minN / 4)) return null;
+        return new int[]{(int) (sx / n), (int) (sy / n)};
+    }
+}
