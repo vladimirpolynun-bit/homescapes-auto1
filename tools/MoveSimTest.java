@@ -215,6 +215,9 @@ public class MoveSimTest {
         check("только бустером".equals(Knowledge.categoryOf("hazelnuts")), "орехи -> только бустером");
         check("ломается совпадениями рядом".equals(Knowledge.categoryOf("boxes")), "коробки -> совпадениями рядом");
         check(Knowledge.categoryOf("несуществующий элемент") == null, "неизвестный элемент -> null");
+        String[] must = {"Compasses","Carpet","Cat Houses","Generator","Chains","Ice","Boxes","Portals","Vase","Parrot","Donuts","Walls","Cookies","Window Blinds","Apples","Cat Treat","Cherries","Gravitation","Suds","Rich Suds","Oil","Statues","Surprise Box","Hazelnuts","Donut Maker","Carpet Roll","Tiles","Ribbon","Ring","Oil Pitcher","Plasma Globe","Gramophone","Notes","Cobwebs","Puzzles","Cookie Stack","Toaster","Corn","Yarn","Phone","Magic Hats","Water Buckets","Pencils","Vacuum","Jam Jars","Refrigerators","Ivy","Steam","Brooches","Light Bulbs","Bear-in-a-Box","Cooking Pots","Suitcase","Blanket","Lemonade","Jelly Package","Balloon","Soap","Feather","Chest with Keys","Tube of Paint","Rock Carvings","Tape Measure","Pool Table","Stained Glass","Timer","Origami","Colored boxes","Filing Cabinets","Lanterns","Cake","Brick wall","Cheese","Camera","Watches","Keys","Bookshelves","Explosive Barrel","Cupcake","Arcade Machine","Ducky","Chess Piece","Foam","Plasma Ball","Sugar Border","Lava Lamp","Bottle with paint","Pi\u00f1ata","Capsule","Jester","Color Lock","Goblet","Ice Bomb","Alarm Clock","Wall"};
+        for (String nm : must) check(Knowledge.categoryOf(nm) != null, "в базе есть: " + nm);
+        check(Knowledge.tacticFor("Gramophone") != null && Knowledge.tacticFor("Ribbons") != null && Knowledge.tacticFor("Donuts") != null, "тактика для граммофона, лент и пончиков есть");
         System.out.println("knowledge base size: " + Knowledge.count());
 
         System.out.println(failures == 0 ? "ALL MOVE CHECKS PASSED" : (failures + " FAILURES"));
