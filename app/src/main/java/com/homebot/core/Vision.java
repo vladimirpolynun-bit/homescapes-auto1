@@ -78,12 +78,23 @@ public final class Vision {
             if (frac(f, 1000, 890, 1400, 990, 3, Vision::vividGreen) >= 0.25) return Screen.POPUP_LEVEL;
             return Screen.POPUP_OTHER;
         }
+        // Уровень узнаём по постоянным элементам интерфейса: красная панель бустеров справа и красная кнопка
+        // настроек слева внизу. Панель целей слева и размер поля у разных уровней разные, на них не опираемся.
         double redR = frac(f, 2070, 60, 2290, 1000, 4, Vision::panelRed);
-        double redL = frac(f, 100, 420, 380, 740, 4, Vision::panelRed);
-        double tile = frac(f, 560, 30, 1860, 1050, 4, Vision::tileish);
-        if (redR >= 0.30 && redL >= 0.10 && tile >= 0.05) return Screen.LEVEL;
+        double gear = frac(f, 185, 945, 305, 1045, 2, Vision::panelRed);
+        double redLw = frac(f, 90, 330, 400, 900, 4, Vision::panelRed);
+        if (redR >= 0.25 && (gear >= 0.20 || redLw >= 0.15)) return Screen.LEVEL;
         if (frac(f, 2180, 20, 2330, 110, 2, Vision::vividGreen) >= 0.12) return Screen.MAP;
         return Screen.UNKNOWN;
+    }
+
+    /** Короткая строка с метриками экрана для статуса (чтобы по скриншоту понять, почему экран не узнан). */
+    public static String metrics(Frame f) {
+        double redR = frac(f, 2070, 60, 2290, 1000, 4, Vision::panelRed);
+        double gear = frac(f, 185, 945, 305, 1045, 2, Vision::panelRed);
+        double dimL = frac(f, 0, 120, 150, 900, 3, Vision::dark);
+        double mapG = frac(f, 2180, 20, 2330, 110, 2, Vision::vividGreen);
+        return String.format(java.util.Locale.ROOT, "R%.2f G%.2f D%.2f M%.2f", redR, gear, dimL, mapG);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -378,27 +389,51 @@ public final class Vision {
     // ------------------------------------------------------------------------------------------
 
     /**
-     * Ищет большую зелёную кнопку (Играть / Далее / Продолжить) в нижней половине экрана.
-     * Возвращает {x, y} центра или null.
+     * Ищет большую зелёную кнопку (Играть / Далее / Продолжить): самый большой связный зелёный блок на экране.
+     * Мелкие зелёные предметы на поле (чашки) блоками такого размера не бывают. Возвращает {x, y} или null.
      */
     public static int[] findGreenButton(Frame f) {
-        int y1 = (int) (f.h * 0.40), y2 = f.h;
-        int step = Math.max(2, f.w / 400);
-        long sx = 0, sy = 0;
-        int n = 0;
-        for (int y = y1; y < y2; y += step) {
-            int base = y * f.w;
-            for (int x = 0; x < f.w; x += step) {
-                if (vividGreen(f.px[base + x])) {
-                    sx += x;
-                    sy += y;
-                    n++;
-                }
+        final int step = Math.max(2, (int) Math.round(f.w / 600.0));
+        final int gw = f.w / step, gh = f.h / step;
+        boolean[] green = new boolean[gw * gh];
+        for (int gy = 0; gy < gh; gy++) {
+            for (int gx = 0; gx < gw; gx++) {
+                green[gy * gw + gx] = vividGreen(f.px[(gy * step) * f.w + gx * step]);
             }
         }
-        // порог: площадь кнопки не меньше ~ 0.4% экрана
-        int minN = (int) (0.004 * (f.w / (double) step) * ((y2 - y1) / (double) step) * 4);
-        if (n < Math.max(30, minN / 4)) return null;
-        return new int[]{(int) (sx / n), (int) (sy / n)};
+        // порог площади: около 0.7% экрана (кнопка "Играть" заметно больше, чашка заметно меньше)
+        final int minCells = (int) (0.007 * gw * gh);
+        boolean[] seen = new boolean[gw * gh];
+        int[] stack = new int[gw * gh];
+        int bestN = 0, bx1 = 0, by1 = 0, bx2 = 0, by2 = 0;
+        for (int i = 0; i < gw * gh; i++) {
+            if (!green[i] || seen[i]) continue;
+            int sp = 0, n = 0;
+            int x1 = gw, y1 = gh, x2 = 0, y2 = 0;
+            stack[sp++] = i;
+            seen[i] = true;
+            while (sp > 0) {
+                int cur = stack[--sp];
+                int cx = cur % gw, cy = cur / gw;
+                n++;
+                if (cx < x1) x1 = cx;
+                if (cx > x2) x2 = cx;
+                if (cy < y1) y1 = cy;
+                if (cy > y2) y2 = cy;
+                if (cx > 0 && green[cur - 1] && !seen[cur - 1]) { seen[cur - 1] = true; stack[sp++] = cur - 1; }
+                if (cx + 1 < gw && green[cur + 1] && !seen[cur + 1]) { seen[cur + 1] = true; stack[sp++] = cur + 1; }
+                if (cy > 0 && green[cur - gw] && !seen[cur - gw]) { seen[cur - gw] = true; stack[sp++] = cur - gw; }
+                if (cy + 1 < gh && green[cur + gw] && !seen[cur + gw]) { seen[cur + gw] = true; stack[sp++] = cur + gw; }
+            }
+            if (n > bestN) {
+                bestN = n;
+                bx1 = x1;
+                by1 = y1;
+                bx2 = x2;
+                by2 = y2;
+            }
+        }
+        if (bestN < minCells) return null;
+        return new int[]{(bx1 + bx2) / 2 * step + step / 2, (by1 + by2) / 2 * step + step / 2};
     }
 }

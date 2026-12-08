@@ -1,4 +1,5 @@
 import com.homebot.core.Board;
+import com.homebot.core.Knowledge;
 import com.homebot.core.MoveFinder;
 
 import java.util.*;
@@ -208,6 +209,13 @@ public class MoveSimTest {
         List<MoveFinder.Move> m1 = MoveFinder.rank(gc1, null), m2 = MoveFinder.rank(gc2, null);
         check(!m1.isEmpty() && !m2.isEmpty() && m2.get(0).score > m1.get(0).score,
                 "совпадение рядом с коробками оценивается выше: " + (m2.isEmpty() ? "-" : m2.get(0).score) + " > " + (m1.isEmpty() ? "-" : m1.get(0).score));
+
+        // 7) База знаний об элементах игры
+        check(Knowledge.count() >= 85, "в базе знаний элементов: " + Knowledge.count());
+        check("только бустером".equals(Knowledge.categoryOf("hazelnuts")), "орехи -> только бустером");
+        check("ломается совпадениями рядом".equals(Knowledge.categoryOf("boxes")), "коробки -> совпадениями рядом");
+        check(Knowledge.categoryOf("несуществующий элемент") == null, "неизвестный элемент -> null");
+        System.out.println("knowledge base size: " + Knowledge.count());
 
         System.out.println(failures == 0 ? "ALL MOVE CHECKS PASSED" : (failures + " FAILURES"));
         System.exit(failures == 0 ? 0 : 1);

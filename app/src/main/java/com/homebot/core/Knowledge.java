@@ -54,6 +54,53 @@ public final class Knowledge {
     public static final String[] UNBREAKABLE = {
             "Wall/Стена (нельзя менять фишки через неё)", "Parrot/Попугай", "Soap Foamer/Мыльница"};
 
+    /** Распространяются по полю: чем раньше убрать, тем лучше (мыло, масло, плющ, ледяная бомба, ржавчина). */
+    public static final String[] SPREADING = {
+            "Suds/Мыльная пена", "Rich Suds/Густая пена", "Oil/Масло", "Ivy/Плющ", "Ice Bomb/Ледяная бомба (таймер!)",
+            "Soap/Мыло", "Bottle with paint/Бутылка с краской", "Tube of Paint/Тюбик с краской"};
+
+    /** Производят фишки и предметы: освобождайте место под ними (генераторы). */
+    public static final String[] GENERATORS = {
+            "Generator/Генератор", "Donut Maker/Пончиковая машина", "Soap Foamer/Мыльница", "Toaster/Тостер",
+            "Gramophone/Граммофон", "Cooking Pots/Кастрюли"};
+
+    /** Собираются (цели уровня) рядом с препятствием или на его месте. */
+    public static final String[] COLLECT_GOALS = {
+            "Bookshelves/Книжные полки (синие книги)", "Light Bulbs/Лампочки", "Keys/Ключи", "Cheese/Сыр",
+            "Camera/Фотоаппарат", "Goblet/Кубок", "Chest with Keys/Сундук с ключами", "Stained Glass/Витраж",
+            "Lanterns/Фонарики", "Cake/Торт (свечи)", "Brooches/Броши", "Origami/Оригами", "Pool Table/Бильярд",
+            "Color Pencils/Карандаши", "Compasses/Компасы", "Magic Hats/Волшебные шляпы", "Chess Piece/Шахматы",
+            "Jester/Шуты", "Cat Treat/Лакомство кота", "Cat Houses/Домики котят"};
+
+    /** Механики поля: влияют на падение и обмен фишек. */
+    public static final String[] MECHANICS = {
+            "Portals/Порталы (фишки перелетают)", "Gravitation/Гравитация (фишки падают в другую сторону)",
+            "Vacuum/Пылесос", "Plasma Globe/Плазменный шар", "Parrot/Попугай", "Carpet/Ковёр",
+            "Timer/Таймер", "Explosive Barrel/Взрывная бочка", "Balloon/Шар на верёвках",
+            "Window Blinds/Жалюзи"};
+
+    /** Сколько названий элементов в базе (для проверки). */
+    public static int count() {
+        return MATCH_NEXT.length + POWERUP_ONLY.length + COLOR_MATCH.length + COLLECT_BOTTOM.length
+                + UNBREAKABLE.length + SPREADING.length + GENERATORS.length + COLLECT_GOALS.length + MECHANICS.length;
+    }
+
+    /** Категория по названию (ищет по подстроке без учёта регистра); null, если такого нет в базе. */
+    public static String categoryOf(String name) {
+        String n = name.toLowerCase(java.util.Locale.ROOT);
+        Object[][] groups = {
+                {"ломается совпадениями рядом", MATCH_NEXT}, {"только бустером", POWERUP_ONLY},
+                {"совпадения нужного цвета", COLOR_MATCH}, {"падает вниз поля", COLLECT_BOTTOM},
+                {"неразрушимо", UNBREAKABLE}, {"расползается - убирать скорее", SPREADING},
+                {"генератор", GENERATORS}, {"цель-коллекция", COLLECT_GOALS}, {"механика поля", MECHANICS}};
+        for (Object[] g : groups) {
+            for (String e : (String[]) g[1]) {
+                if (e.toLowerCase(java.util.Locale.ROOT).contains(n)) return (String) g[0];
+            }
+        }
+        return null;
+    }
+
     // Веса оценки хода (см. MoveFinder).
     /** За каждую коробку/неопознанное препятствие, соседнюю с убранными клетками. */
     public static final double W_ADJ_OBSTACLE = 10.0;

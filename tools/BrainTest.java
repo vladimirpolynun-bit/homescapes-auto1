@@ -265,8 +265,104 @@ public class BrainTest {
         check(env.levelsDone >= levelsWanted, title + ": прошёл " + levelsWanted + " уровней подряд без застревания");
     }
 
+    static BufferedImage copyImg(BufferedImage src) {
+        BufferedImage o = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = o.createGraphics();
+        g.drawImage(src, 0, 0, null);
+        g.dispose();
+        return o;
+    }
+
+    static Frame flashFrame() {
+        BufferedImage im = new BufferedImage(2400, 1080, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = im.createGraphics();
+        g.setPaint(new GradientPaint(0, 0, new Color(250, 240, 200), 2400, 1080, new Color(200, 170, 120)));
+        g.fillRect(0, 0, 2400, 1080);
+        g.dispose();
+        return fromImage(im);
+    }
+
+    static void robustness(String dir) throws Exception {
+        System.out.println("== Устойчивость: другие раскладки, эффекты, поиск кнопки ==");
+        String[] levels = {"14132.jpg", "14133.jpg"};
+        for (String name : levels) {
+            BufferedImage orig = ImageIO.read(new File(dir + "/" + name));
+            // а) панель целей слева закрыта большой кремовой карточкой (много целей)
+            BufferedImage a = copyImg(orig);
+            Graphics2D g = a.createGraphics();
+            g.setColor(new Color(250, 230, 200));
+            g.fillRect(100, 330, 290, 560);
+            g.dispose();
+            check(Vision.classify(fromImage(a)) == Vision.Screen.LEVEL, name + ": большая панель целей слева - всё равно уровень");
+            // б) поле целиком закрыто вспышкой/эффектом
+            BufferedImage b = copyImg(orig);
+            g = b.createGraphics();
+            g.setColor(new Color(255, 250, 230));
+            g.fillRect(560, 20, 1300, 1040);
+            g.dispose();
+            check(Vision.classify(fromImage(b)) == Vision.Screen.LEVEL, name + ": поле закрыто вспышкой - всё равно уровень");
+            // в) всё поле заполнено коробками (почти нет клеток-плиток)
+            BufferedImage c = copyImg(orig);
+            g = c.createGraphics();
+            g.setColor(new Color(241, 171, 70));
+            g.fillRect(600, 30, 1230, 1020);
+            g.dispose();
+            check(Vision.classify(fromImage(c)) == Vision.Screen.LEVEL, name + ": поле из одних коробок - всё равно уровень");
+        }
+        // г) зелёная кнопка: находится на окнах и не путается с зелёными чашками на поле
+        int[] bp = Vision.findGreenButton(load(dir + "/14131.jpg"));
+        check(bp != null && Math.abs(bp[0] - 1200) < 150 && Math.abs(bp[1] - 945) < 70, "окно уровня: зелёная кнопка найдена " + (bp == null ? "null" : bp[0] + "," + bp[1]));
+        int[] pp = Vision.findGreenButton(load(dir + "/14135.jpg"));
+        check(pp != null && Math.abs(pp[0] - 1385) < 150 && Math.abs(pp[1] - 945) < 70, "головоломка: зелёная кнопка 'Играть' найдена " + (pp == null ? "null" : pp[0] + "," + pp[1]));
+        check(Vision.findGreenButton(load(dir + "/14133.jpg")) == null, "поле с зелёными чашками: кнопкой не считается");
+        check(Vision.findGreenButton(load(dir + "/14132.jpg")) == null, "поле 14132: кнопкой не считается");
+
+        // д) вспышка во время игры: бот ждёт и не тапает; уровень доигрывается дальше
+        {
+            SimEnv env = new SimEnv(0, true);
+            Brain brain = new Brain(5);
+            Frame flash = flashFrame();
+            boolean injected = false;
+            int iter = 0, tapsDuringFlash = 0;
+            while (env.levelsDone < 2 && iter < 6000) {
+                if (!injected && brain.moves() >= 4 && env.mode == Mode.LEVEL) {
+                    injected = true;
+                    for (int k = 0; k < 8; k++) {
+                        Brain.Action fa = brain.next(flash);
+                        if (fa.kind != Brain.Kind.WAIT) tapsDuringFlash++;
+                    }
+                }
+                Brain.Action a = brain.next(env.render());
+                env.apply(a);
+                iter++;
+            }
+            check(injected && tapsDuringFlash == 0, "вспышка на 8 кадров посреди уровня: бот не тапает наугад (тапов: " + tapsDuringFlash + ")");
+            check(env.levelsDone >= 2, "после вспышки бот продолжил и прошёл уровни (" + env.levelsDone + ")");
+        }
+        // е) а если непонятный экран держится долго - бот всё же начинает действовать (не зависает навсегда)
+        {
+            SimEnv env = new SimEnv(0, true);
+            Brain brain = new Brain(6);
+            int iter = 0;
+            while (brain.moves() < 4 && iter < 3000) {
+                env.apply(brain.next(env.render()));
+                iter++;
+            }
+            Frame flash = flashFrame();
+            boolean acted = false;
+            for (int k = 0; k < 40; k++) {
+                if (brain.next(flash).kind != Brain.Kind.WAIT) {
+                    acted = true;
+                    break;
+                }
+            }
+            check(acted, "долгий непонятный экран: бот через несколько секунд пробует нажимать кнопки");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         String dir = args[0];
+        robustness(dir);
 
         // ---- 1) реальные скриншоты
         System.out.println("== Реальные скриншоты ==");

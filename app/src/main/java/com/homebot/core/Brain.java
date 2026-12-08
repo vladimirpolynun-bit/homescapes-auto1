@@ -91,6 +91,10 @@ public final class Brain {
 
     // состояние вне уровня
     private int unknownFrames;
+    /** Сколько кадров подряд экран не похож на уровень, считая от последнего кадра уровня. */
+    private int sinceLevel = 1000;
+    /** Сколько кадров ждём, не тапая, если только что был уровень (эффекты и вспышки закрывают поле). */
+    private static final int HOLD_FRAMES = 10;
     private String status = "Ожидание";
 
     public Brain(long seed) {
@@ -108,7 +112,16 @@ public final class Brain {
             outFrames = 0;
             inLevel = true;
             unknownFrames = 0;
+            sinceLevel = 0;
             return onLevel(f);
+        }
+        sinceLevel++;
+        // Только что играли и экран вдруг непонятный (вспышка бустера, эффект, мигание): это не конец уровня.
+        // Ничего не нажимаем, чтобы не сбить игру, и просто ждём. Настоящий конец уровня придёт как карта или окно.
+        if ((s == Vision.Screen.UNKNOWN || s == Vision.Screen.POPUP_OTHER)
+                && inLevel && movesThisLevel > 0 && sinceLevel <= HOLD_FRAMES) {
+            status = "Уровень: экран закрыт эффектом, жду";
+            return Action.wait(0, "hold: effect over level");
         }
         leaveLevel();
         switch (s) {
@@ -163,14 +176,14 @@ public final class Brain {
     private Action onUnknown(Frame f, boolean popup) {
         unknownFrames++;
         if (unknownFrames < 6) {
-            if (!popup) status = "Жду (загрузка/анимация)";
+            if (!popup) status = "Жду (загрузка/анимация) " + Vision.metrics(f);
             return Action.wait(100, "unknown wait");
         }
         if (unknownFrames > 120) {
             status = "Игра не видна. Открой игру";
             return Action.wait(1200, "idle: game not visible");
         }
-        status = "Пропускаю анимацию/окно";
+        status = "Пропускаю окно " + Vision.metrics(f);
         int[] btn = Vision.findGreenButton(f);
         int k = unknownFrames % 4;
         if (btn != null && k != 3) {
