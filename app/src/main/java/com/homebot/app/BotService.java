@@ -66,7 +66,8 @@ public class BotService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
-        stopBot();
+        // Система иногда "прерывает" службу сама (например, при показе системных окон). Бот от этого не останавливаем:
+        // остановить его можно только кнопкой.
     }
 
     @Override
