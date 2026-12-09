@@ -566,6 +566,27 @@ public class BrainTest {
                     "после монет и карты бот снова работает: " + ma.note);
             check(!cb.report().text("t").isEmpty() && cb.report().text("t").contains("Последние действия"), "репорт формируется");
         }
+        // Сцена с Остином после уровня: полноэкранная картинка без интерфейса.
+        {
+            for (String n : new String[]{"14132.jpg", "14133.jpg", "14509.jpg", "14130.jpg", "14131.jpg", "14134.jpg", "14135.jpg"}) {
+                check(!Vision.fullScene(load(dir + "/" + n)), "обычный экран не считается сценой: " + n);
+            }
+            int w = 2400, h = 1080;
+            int[] px = new int[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    px[y * w + x] = 0xFF000000 | (((x * 3 + y) & 63) + 20) << 16 | ((((x / 60 + y / 60) & 1) * 150 + 40) << 8) | (((x / 5) & 127) + 70);
+            Frame scene = new Frame(px, w, h);
+            check(Vision.classify(scene) == Vision.Screen.UNKNOWN && Vision.fullScene(scene), "полноэкранная сцена распознана как сцена");
+            Brain sb = new Brain(11);
+            for (int i = 0; i < 4; i++) sb.next(load(dir + "/14132.jpg"));
+            int tapsOk = 0;
+            for (int i = 0; i < 5; i++) {
+                Brain.Action a = sb.next(scene);
+                if (a.note.contains("finish scene") && a.waitMs == 0) tapsOk++;
+            }
+            check(tapsOk == 5, "сцену после уровня бот тапает сразу, без ожидания: " + tapsOk + " из 5");
+        }
         System.out.println(failures == 0 ? "ALL BRAIN CHECKS PASSED" : (failures + " FAILURES"));
         System.exit(failures == 0 ? 0 : 1);
     }

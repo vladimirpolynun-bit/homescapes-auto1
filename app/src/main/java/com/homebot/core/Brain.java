@@ -168,6 +168,15 @@ public final class Brain {
             return onLevel(f);
         }
         sinceLevel++;
+        // После уровня выходит сцена с Остином (наряд зависит от сложности): интерфейса игры нет. Быстро тапаем в центр.
+        if (s == Vision.Screen.UNKNOWN && inLevel && sinceLevel <= 60 && Vision.fullScene(f)) {
+            status = "Сцена после уровня: пропускаю";
+            if (movesThisLevel >= 1) {
+                levels++;
+                movesThisLevel = 0;
+            }
+            return Action.tap(f.x(1200), f.y(540), 0, "skip finish scene");
+        }
         // Только что играли и экран вдруг непонятный (вспышка бустера, эффект, мигание): это не конец уровня.
         // Ничего не нажимаем, чтобы не сбить игру, и просто ждём. Настоящий конец уровня придёт как карта или окно.
         if ((s == Vision.Screen.UNKNOWN || s == Vision.Screen.POPUP_OTHER)

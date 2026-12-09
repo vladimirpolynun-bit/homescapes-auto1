@@ -36,6 +36,32 @@ public final class Vision {
         return tileish(c) || grassish(c);
     }
 
+    /**
+     * Полноэкранная сцена после уровня (Остин в разных нарядах: обычный, сложный, очень сложный уровень):
+     * нет ни панелей поля уровня, ни кнопок карты, ни тёмной подложки окна. Наряд не важен, смотрим на отсутствие интерфейса.
+     */
+    public static boolean fullScene(Frame f) {
+        double redR = frac(f, 2070, 60, 2290, 1000, 4, Vision::panelRed);
+        double gear = frac(f, 185, 945, 305, 1045, 2, Vision::panelRed);
+        double dimL = frac(f, 0, 120, 150, 900, 3, Vision::dark);
+        double mapG = frac(f, 2180, 20, 2330, 110, 2, Vision::vividGreen);
+        if (!(redR < 0.10 && gear < 0.10 && mapG < 0.04 && dimL < 0.5)) return false;
+        // Вспышка бустера или чёрный экран загрузки почти однотонны; сцена с Остином - богатая картинка.
+        double sum = 0, sum2 = 0;
+        int n = 0;
+        for (int yy = 1; yy < 20; yy++) {
+            for (int xx = 1; xx < 40; xx++) {
+                int c = f.px[(f.h * yy / 20) * f.w + (f.w * xx / 40)];
+                double lum = 0.3 * ((c >> 16) & 255) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255);
+                sum += lum;
+                sum2 += lum * lum;
+                n++;
+            }
+        }
+        double mean = sum / n;
+        return Math.sqrt(Math.max(0, sum2 / n - mean * mean)) >= 28;
+    }
+
     /** Золото монеты (жёлто-оранжевое), не яркая лампа и не красная панель. */
     private static boolean coinGold(int c) {
         int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
