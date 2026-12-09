@@ -97,11 +97,13 @@ public final class Brain {
     /** Сколько кадров подряд экран не похож на уровень, считая от последнего кадра уровня. */
     private int sinceLevel = 1000;
     /** Сколько кадров ждём, не тапая, если только что был уровень (эффекты и вспышки закрывают поле). */
-    private static final int HOLD_FRAMES = 10;
+    private static final int HOLD_FRAMES = 5;
     private String status = "Ожидание";
     /** Уровень пройден: на месте счётчика ходов монеты; пропускаем анимацию частыми тапами. */
     private boolean finishing;
     private int goneFrames;
+    private String lastPickKey = "";
+    private int repeatPicks;
 
 
     public Brain(long seed) {
@@ -160,6 +162,11 @@ public final class Brain {
                 movesThisLevel = 0;
             }
             return Action.tap(f.x(1200), f.y(540), 0, "skip finish scene");
+        }
+        // Тёмное окно сразу после уровня (награда, итог): это точно не эффект поля, нажимаем в центр без ожидания.
+        if (s == Vision.Screen.POPUP_OTHER && inLevel && movesThisLevel > 0) {
+            status = "Окно после уровня: пропускаю";
+            return Action.tap(f.x(1200), f.y(540), 0, "skip popup after level");
         }
         // Только что играли и экран вдруг непонятный (вспышка бустера, эффект, мигание): это не конец уровня.
         // Ничего не нажимаем, чтобы не сбить игру, и просто ждём. Настоящий конец уровня придёт как карта или окно.
@@ -287,7 +294,9 @@ public final class Brain {
             MoveFinder.Move m = pending;
             boolean sameDims = beforeGrid != null && beforeGrid.length == cur.length
                     && beforeGrid[0].length == cur[0].length;
-            boolean changed = !sameDims || Board.diff(beforeGrid, cur) >= 3
+            // Настоящий ход меняет обе клетки или заметную часть поля (убирается минимум 3 фишки и всё падает).
+            // Покачивание замороженной фишки может изменить 3-5 клеток, это не ход.
+            boolean changed = !sameDims || Board.diff(beforeGrid, cur) >= 6
                     || (cur[m.r1][m.c1] != beforeGrid[m.r1][m.c1] && cur[m.r2][m.c2] != beforeGrid[m.r2][m.c2]);
             if (!changed) {
                 unchanged++;
@@ -385,6 +394,29 @@ public final class Brain {
             return Action.wait(800, "no moves");
         }
         noMoves = 0;
+
+        // Один и тот же ход подряд - признак того, что игра его не выполняет (заморожено, но кадры "качаются").
+        if (pick.key().equals(lastPickKey)) {
+            repeatPicks++;
+        } else {
+            lastPickKey = pick.key();
+            repeatPicks = 0;
+        }
+        if (repeatPicks >= 2) {
+            blacklist.add(pick.key());
+            if (memOk(cur, pick)) {
+                cellFails[pick.r1][pick.c1]++;
+                cellFails[pick.r2][pick.c2]++;
+                lockUntil[pick.r1][pick.c1] = moves + 10;
+                lockUntil[pick.r2][pick.c2] = moves + 10;
+            }
+            failedMoves++;
+            repeatPicks = 0;
+            lastPickKey = "";
+            lastGrid = null;
+            status = "Уровень: этот ход не идёт, беру другой";
+            return Action.wait(0, "repeat guard");
+        }
 
         pending = pick;
         beforeGrid = Board.copyOf(cur);

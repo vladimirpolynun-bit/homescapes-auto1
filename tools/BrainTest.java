@@ -70,6 +70,7 @@ public class BrainTest {
         boolean showIce = false;   // false: замороженная фишка выглядит как обычная (худший случай для бота)
         int maxSwipeMs = 100000;   // свайпы длиннее считаются удержанием и игнорируются
         boolean allowTap = true;   // два тапа подряд игрой не принимаются, если false
+        boolean shake = false;     // отказ в обмене сопровождается покачиванием (меняются 3-5 соседних клеток на пару кадров)
         double simMs = 0;
 
         SimEnv(int minSwipeMs, boolean allowSwipe) {
@@ -232,6 +233,15 @@ public class BrainTest {
             if (frozen[a[0]][a[1]] || frozen[b[0]][b[1]]) {
                 frozenRejects++;
                 queue.clear();
+                if (shake) {
+                    int[][] sh = copy(board);
+                    for (int k = 0; k < 4; k++) {
+                        int rr = rnd.nextInt(R), cc = rnd.nextInt(C);
+                        if (sh[rr][cc] >= 0) sh[rr][cc] = (sh[rr][cc] + 1) % 5;
+                    }
+                    queue.add(sh);
+                    queue.add(sh);
+                }
                 queue.add(board); // игра чуть качает фишку, но обмена нет
                 return;
             }
@@ -499,6 +509,13 @@ public class BrainTest {
         System.out.println("   отказов из-за заморозки: " + fz.frozenRejects + ", способ жеста в конце: " + fzBrain[0].mode());
         check(fz.frozenRejects <= 25, "заморозка: отказов не больше 25 (было 40 без памяти о фишках), сейчас " + fz.frozenRejects);
         check(fzBrain[0].mode() == 0, "заморозка не заставила бота сменить рабочий жест на нерабочий");
+        SimEnv fz3 = new SimEnv(0, true);
+        fz3.freezeCount = 10;
+        fz3.shake = true;
+        fz3.maxSwipeMs = 200;
+        fz3.allowTap = false;
+        runCycle("замороженные фишки, игра при отказе качает поле (3-5 клеток меняются)", fz3, 5, 15000);
+        check(fz3.frozenRejects <= 40, "качание поля не вызывает бесконечных повторов: отказов " + fz3.frozenRejects);
         SimEnv jg = new SimEnv(0, true);
         jg.jiggle = true;
         runCycle("подсказки игры дёргают фишки (шум в кадрах)", jg, 6, 9000);
