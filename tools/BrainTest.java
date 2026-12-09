@@ -501,6 +501,26 @@ public class BrainTest {
         jg.jiggle = true;
         runCycle("подсказки игры дёргают фишки (шум в кадрах)", jg, 6, 9000);
 
+        // Регрессия: уровень с травой (ковёр) и порталами; размер сетки между кадрами меняется - не должно быть исключений.
+        {
+            Frame grass = load(dir + "/14509.jpg");
+            Frame other = load(dir + "/14132.jpg");
+            Brain gb = new Brain(5);
+            boolean ok = true;
+            try {
+                for (int i = 0; i < 60; i++) {
+                    Frame f = (i % 7 < 4) ? grass : other;
+                    gb.next(f);
+                }
+            } catch (Throwable t) {
+                ok = false;
+                t.printStackTrace(System.out);
+            }
+            check(ok, "уровень с травой и смена размера сетки между кадрами: без исключений");
+            check(Vision.classify(grass) == Vision.Screen.LEVEL, "уровень с травой распознан как уровень");
+            Board gbd = Vision.parseBoard(grass);
+            check(gbd != null && gbd.g.length >= 8 && gbd.g[0].length >= 10, "поле с травой разобрано (>=8 строк, >=10 столбцов)");
+        }
         System.out.println(failures == 0 ? "ALL BRAIN CHECKS PASSED" : (failures + " FAILURES"));
         System.exit(failures == 0 ? 0 : 1);
     }

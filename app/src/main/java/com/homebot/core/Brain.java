@@ -173,6 +173,13 @@ public final class Brain {
         }
     }
 
+    /** Память о клетках годна для этой сетки и ход лежит внутри неё (размер сетки мог измениться). */
+    private boolean memOk(int[][] cur, MoveFinder.Move m) {
+        if (cellFails == null || cellFails.length != cur.length || cellFails[0].length != cur[0].length) return false;
+        return m.r1 >= 0 && m.r2 >= 0 && m.r1 < cur.length && m.r2 < cur.length
+                && m.c1 >= 0 && m.c2 >= 0 && m.c1 < cur[0].length && m.c2 < cur[0].length;
+    }
+
     private void ensureCellMem(int rows, int cols) {
         if (cellFails == null || cellFails.length != rows || cellFails[0].length != cols) {
             cellFails = new int[rows][cols];
@@ -249,13 +256,15 @@ public final class Brain {
                 // Ход не сработал: игра не двинула фишки (заморожены, в цепях, в паутине) или не приняла жест.
                 blacklist.add(m.key());
                 failedMoves++;
-                ensureCellMem(cur.length, cur[0].length);
-                boolean fresh = cellFails[m.r1][m.c1] == 0 && cellFails[m.r2][m.c2] == 0;
-                cellFails[m.r1][m.c1]++;
-                cellFails[m.r2][m.c2]++;
-                // Не двигаем эти клетки несколько ходов: лёд тает, когда рядом что-то убирают.
-                lockUntil[m.r1][m.c1] = moves + (cellFails[m.r1][m.c1] >= 2 ? 10 : 3);
-                lockUntil[m.r2][m.c2] = moves + (cellFails[m.r2][m.c2] >= 2 ? 10 : 3);
+                boolean fresh = true;
+                if (memOk(cur, m)) {
+                    fresh = cellFails[m.r1][m.c1] == 0 && cellFails[m.r2][m.c2] == 0;
+                    cellFails[m.r1][m.c1]++;
+                    cellFails[m.r2][m.c2]++;
+                    // Не двигаем эти клетки несколько ходов: лёд тает, когда рядом что-то убирают.
+                    lockUntil[m.r1][m.c1] = moves + (cellFails[m.r1][m.c1] >= 2 ? 10 : 3);
+                    lockUntil[m.r2][m.c2] = moves + (cellFails[m.r2][m.c2] >= 2 ? 10 : 3);
+                }
                 // Способ жеста меняем, только если отказы идут по "свежим" клеткам: повторные отказы на одних и тех же
                 // клетках - это заморозка, а не сломанный жест.
                 if (fresh) {
@@ -279,11 +288,12 @@ public final class Brain {
             moves++;
             movesThisLevel++;
             fails = 0;
-            ensureCellMem(cur.length, cur[0].length);
-            cellFails[m.r1][m.c1] = 0;
-            cellFails[m.r2][m.c2] = 0;
-            lockUntil[m.r1][m.c1] = 0;
-            lockUntil[m.r2][m.c2] = 0;
+            if (memOk(cur, m)) {
+                cellFails[m.r1][m.c1] = 0;
+                cellFails[m.r2][m.c2] = 0;
+                lockUntil[m.r1][m.c1] = 0;
+                lockUntil[m.r2][m.c2] = 0;
+            }
             pending = null;
             pendWait = 0;
         }

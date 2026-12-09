@@ -25,6 +25,17 @@ public final class Vision {
                 && Math.abs(b - TILE_B) <= TILE_TOL;
     }
 
+    /** Фон поля-ковра (тёмная трава): тёмно-зелёный, заметно темнее ярких зелёных чашек. */
+    private static boolean grassish(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return r <= 45 && b <= 60 && g >= 85 && g <= 160 && g - r >= 60;
+    }
+
+    /** Фон клетки: обычная плитка или трава ковра. */
+    private static boolean bgish(int c) {
+        return tileish(c) || grassish(c);
+    }
+
     private static boolean vividGreen(int c) {
         int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
         return g >= 170 && r <= 110 && b <= 90 && g - r >= 90;
@@ -254,7 +265,7 @@ public final class Vision {
                         int x = px + dx, y = py + dy;
                         if (x < 0 || y < 0 || x >= f.w || y >= f.h) continue;
                         tot++;
-                        if (tileish(f.px[y * f.w + x])) hit++;
+                        if (bgish(f.px[y * f.w + x])) hit++;
                     }
                 }
                 if (tot > 0 && hit >= 0.6 * tot) okCorners++;
@@ -270,7 +281,7 @@ public final class Vision {
                 int y = (int) Math.round(cy + rr * Math.sin(ang));
                 if (x < 0 || y < 0 || x >= f.w || y >= f.h) continue;
                 ringTot++;
-                if (tileish(f.px[y * f.w + x])) ringHit++;
+                if (bgish(f.px[y * f.w + x])) ringHit++;
             }
             if (ringTot == 0 || ringHit < 0.30 * ringTot) return obstacleType(f, cx, cy, pitch);
         }
@@ -292,7 +303,7 @@ public final class Vision {
                 if (x < 0 || x >= f.w) continue;
                 diskN++;
                 int c = f.px[y * f.w + x];
-                if (tileish(c)) continue;
+                if (bgish(c)) continue;
                 fgN++;
                 int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
                 int mx = Math.max(r, Math.max(g, b));
