@@ -564,7 +564,6 @@ public class BrainTest {
             for (int i = 0; i < 4; i++) ma = cb.next(map);
             check(ma != null && ma.note.contains("map") || ma.note.contains("level") || ma.note.contains("tap"),
                     "после монет и карты бот снова работает: " + ma.note);
-            check(!cb.report().text("t").isEmpty() && cb.report().text("t").contains("Последние действия"), "репорт формируется");
         }
         // Сцена с Остином после уровня: полноэкранная картинка без интерфейса.
         {

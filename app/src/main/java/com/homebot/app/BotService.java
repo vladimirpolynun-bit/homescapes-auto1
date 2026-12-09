@@ -7,16 +7,17 @@ import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Path;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.HardwareBuffer;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -41,8 +42,9 @@ public class BotService extends AccessibilityService {
 
     private WindowManager wm;
     private LinearLayout overlay;
-    private Button toggle;
+    private TextView toggle;
     private TextView statusView;
+    private WindowManager.LayoutParams overlayLp;
 
     private static final long MIN_SHOT_INTERVAL_MS = 345;
 
@@ -86,40 +88,89 @@ public class BotService extends AccessibilityService {
                 wm.getDefaultDisplay().getRealMetrics(dm);
                 int longSide = Math.max(dm.widthPixels, dm.heightPixels);
                 int shortSide = Math.min(dm.widthPixels, dm.heightPixels);
-                int w = (int) (longSide * 0.24);
                 int h = (int) (shortSide * 0.10);
+                int w = (int) (longSide * 0.26);
+                int gap = Math.max(4, h / 10);
 
                 overlay = new LinearLayout(BotService.this);
                 overlay.setOrientation(LinearLayout.HORIZONTAL);
-                overlay.setBackgroundColor(Color.argb(210, 20, 20, 20));
                 overlay.setGravity(Gravity.CENTER_VERTICAL);
 
-                toggle = new Button(BotService.this);
-                toggle.setText("▶ Старт");
-                toggle.setAllCaps(false);
-                toggle.setTextSize(14);
+                // круглая кнопка Старт/Стоп; её же можно перетаскивать по экрану
+                toggle = new TextView(BotService.this);
+                toggle.setGravity(Gravity.CENTER);
                 toggle.setTypeface(Typeface.DEFAULT_BOLD);
-                toggle.setPadding(0, 0, 0, 0);
-                toggle.setOnClickListener(new View.OnClickListener() {
+                toggle.setTextSize(18);
+                applyToggleLook(false);
+                toggle.setOnTouchListener(new View.OnTouchListener() {
+                    private float downX, downY;
+                    private int startX, startY;
+                    private boolean moved;
+
                     @Override
-                    public void onClick(View v) {
-                        if (running) stopBot();
-                        else startBot();
+                    public boolean onTouch(View v, MotionEvent e) {
+                        if (overlayLp == null || overlay == null) return false;
+                        switch (e.getAction()) {
+                            case MotionEvent.ACTION_DOWN:
+                                downX = e.getRawX();
+                                downY = e.getRawY();
+                                startX = overlayLp.x;
+                                startY = overlayLp.y;
+                                moved = false;
+                                return true;
+                            case MotionEvent.ACTION_MOVE:
+                                float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                                if (Math.abs(dx) + Math.abs(dy) > 24) moved = true;
+                                if (moved) {
+                                    overlayLp.x = startX + (int) dx;
+                                    overlayLp.y = startY + (int) dy;
+                                    try {
+                                        wm.updateViewLayout(overlay, overlayLp);
+                                    } catch (Exception ignored) {
+                                    }
+                                }
+                                return true;
+                            case MotionEvent.ACTION_UP:
+                                if (!moved) {
+                                    if (running) stopBot();
+                                    else startBot();
+                                }
+                                return true;
+                            default:
+                                return true;
+                        }
                     }
                 });
-                overlay.addView(toggle, new LinearLayout.LayoutParams((int) (w * 0.42), h));
+                overlay.addView(toggle, new LinearLayout.LayoutParams(h, h));
 
+                // белая «таблетка» со статусом
                 statusView = new TextView(BotService.this);
-                statusView.setTextColor(Color.WHITE);
+                statusView.setTextColor(Color.rgb(20, 48, 95));
                 statusView.setTextSize(11);
                 statusView.setText("Готов");
-                statusView.setPadding(8, 0, 8, 0);
-                overlay.addView(statusView, new LinearLayout.LayoutParams(0, h, 1f));
+                statusView.setGravity(Gravity.CENTER_VERTICAL);
+                statusView.setMaxLines(2);
+                statusView.setPadding(h / 3, 0, h / 3, 0);
+                GradientDrawable pill = new GradientDrawable();
+                pill.setColor(Color.argb(235, 255, 255, 255));
+                pill.setCornerRadius(h / 2f);
+                pill.setStroke(Math.max(2, h / 28), Color.rgb(47, 123, 255));
+                statusView.setBackground(pill);
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(w - h * 2, (int) (h * 0.78));
+                sp.setMargins(gap, 0, gap, 0);
+                overlay.addView(statusView, sp);
 
-                Button close = new Button(BotService.this);
+                // маленький крестик, чтобы убрать кнопку
+                TextView close = new TextView(BotService.this);
                 close.setText("✕");
-                close.setTextSize(14);
-                close.setPadding(0, 0, 0, 0);
+                close.setTextSize(13);
+                close.setGravity(Gravity.CENTER);
+                close.setTextColor(Color.rgb(47, 123, 255));
+                GradientDrawable cg = new GradientDrawable();
+                cg.setShape(GradientDrawable.OVAL);
+                cg.setColor(Color.argb(235, 255, 255, 255));
+                cg.setStroke(Math.max(2, h / 28), Color.rgb(47, 123, 255));
+                close.setBackground(cg);
                 close.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -127,10 +178,10 @@ public class BotService extends AccessibilityService {
                         hideOverlay();
                     }
                 });
-                overlay.addView(close, new LinearLayout.LayoutParams((int) (w * 0.14), h));
+                overlay.addView(close, new LinearLayout.LayoutParams((int) (h * 0.62), (int) (h * 0.62)));
 
                 WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                        w, h,
+                        WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
@@ -139,6 +190,7 @@ public class BotService extends AccessibilityService {
                 lp.gravity = Gravity.TOP | Gravity.START;
                 lp.x = 0;
                 lp.y = 0;
+                overlayLp = lp;
                 try {
                     wm.addView(overlay, lp);
                 } catch (Exception e) {
@@ -159,6 +211,7 @@ public class BotService extends AccessibilityService {
                     }
                 }
                 overlay = null;
+                overlayLp = null;
                 toggle = null;
                 statusView = null;
             }
@@ -174,11 +227,31 @@ public class BotService extends AccessibilityService {
         });
     }
 
-    private void setToggleText(final String text) {
+    /** Круглая кнопка: в покое белая с синим ▶, во время работы синяя с белым ■. */
+    private void applyToggleLook(boolean on) {
+        if (toggle == null) return;
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        int blue = Color.rgb(47, 123, 255);
+        if (on) {
+            g.setColor(blue);
+            g.setStroke(4, Color.WHITE);
+            toggle.setTextColor(Color.WHITE);
+            toggle.setText("■");
+        } else {
+            g.setColor(Color.WHITE);
+            g.setStroke(5, blue);
+            toggle.setTextColor(blue);
+            toggle.setText("▶");
+        }
+        toggle.setBackground(g);
+    }
+
+    private void setToggleOn(final boolean on) {
         main.post(new Runnable() {
             @Override
             public void run() {
-                if (toggle != null) toggle.setText(text);
+                applyToggleLook(on);
             }
         });
     }
@@ -188,7 +261,7 @@ public class BotService extends AccessibilityService {
     void startBot() {
         if (running) return;
         running = true;
-        setToggleText("■ Стоп");
+        setToggleOn(true);
         worker = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -202,7 +275,7 @@ public class BotService extends AccessibilityService {
         running = false;
         Thread t = worker;
         if (t != null) t.interrupt();
-        setToggleText("▶ Старт");
+        setToggleOn(false);
         setStatus("Остановлен");
     }
 
@@ -239,11 +312,9 @@ public class BotService extends AccessibilityService {
                 } catch (InterruptedException ie) {
                     throw ie;
                 } catch (Throwable t) {
-                    // Ошибку не глотаем: пишем репорт, показываем в окошке и продолжаем работу.
+                    // Ошибка в одном кадре не должна останавливать бота: показываем её в окошке и идём дальше.
                     errorsInRow++;
-                    brain.report().error(t, "brain/perform, кадр " + f.w + "x" + f.h);
-                    saveReport(brain);
-                    setStatus("Ошибка: " + t.getClass().getSimpleName() + " (репорт сохранён)");
+                    setStatus("Ошибка: " + t.getClass().getSimpleName());
                     if (errorsInRow >= 25) throw t;
                     Thread.sleep(300);
                 }
@@ -251,27 +322,10 @@ public class BotService extends AccessibilityService {
         } catch (InterruptedException ignored) {
             // остановка
         } catch (Throwable t) {
-            brain.report().error(t, "loop");
-            saveReport(brain);
-            setStatus("Остановлен из-за ошибки: " + t.getClass().getSimpleName() + " - откройте приложение и нажмите «Репорт»");
+            setStatus("Остановлен из-за ошибки: " + t.getClass().getSimpleName());
         } finally {
             running = false;
-            setToggleText("▶ Старт");
-        }
-    }
-
-    private void saveReport(Brain brain) {
-        try {
-            String text = brain.report().text("Android " + android.os.Build.VERSION.SDK_INT + ", "
-                    + android.os.Build.MODEL + " | " + brain.status());
-            java.io.File out = new java.io.File(getFilesDir(), "report.txt");
-            java.io.FileOutputStream fo = new java.io.FileOutputStream(out);
-            try {
-                fo.write(text.getBytes("UTF-8"));
-            } finally {
-                fo.close();
-            }
-        } catch (Throwable ignored) {
+            setToggleOn(false);
         }
     }
 

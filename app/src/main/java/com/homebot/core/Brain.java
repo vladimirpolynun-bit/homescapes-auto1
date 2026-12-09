@@ -101,9 +101,7 @@ public final class Brain {
     private String status = "Ожидание";
     /** Уровень пройден: на месте счётчика ходов монеты; пропускаем анимацию частыми тапами. */
     private boolean finishing;
-    private final Report report = new Report();
 
-    public Report report() { return report; }
 
     public Brain(long seed) {
         this.rnd = new Random(seed);
@@ -117,9 +115,7 @@ public final class Brain {
     public int mode() { return mode; }
 
     public Action next(Frame f) {
-        Action a = next0(f);
-        report.log(Vision.classify(f) + " | " + status + " | " + a.note);
-        return a;
+        return next0(f);
     }
 
     private Action next0(Frame f) {
