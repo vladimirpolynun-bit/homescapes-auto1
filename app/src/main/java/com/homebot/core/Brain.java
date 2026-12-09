@@ -101,6 +101,7 @@ public final class Brain {
     private String status = "Ожидание";
     /** Уровень пройден: на месте счётчика ходов монеты; пропускаем анимацию частыми тапами. */
     private boolean finishing;
+    private int goneFrames;
 
 
     public Brain(long seed) {
@@ -122,8 +123,11 @@ public final class Brain {
         Vision.Screen s = Vision.classify(f);
         // Конец уровня: на месте счётчика ходов золотая монета. Пока она видна - тапаем в центр, на каком бы экране
         // это ни было (во время анимации экран перестаёт выглядеть как уровень, монета всё равно видна).
+        // Второй признак: цифры счётчика ходов исчезли (экран при этом всё ещё похож на уровень).
+        if (s == Vision.Screen.LEVEL && Vision.countGone(f)) goneFrames++;
+        else goneFrames = 0;
         boolean coinsNow = s != Vision.Screen.MAP && s != Vision.Screen.POPUP_LEVEL && s != Vision.Screen.POPUP_PUZZLE
-                && Vision.coinsInMoves(f);
+                && (Vision.coinsInMoves(f) || goneFrames >= 2);
         if (coinsNow) {
             if (!finishing) {
                 finishing = true;

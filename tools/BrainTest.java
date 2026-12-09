@@ -105,6 +105,8 @@ public class BrainTest {
                 g.setColor(new Color(193, 64, 58));
                 g.fillRect(90, 300, 300, 600);
                 g.fillRect(2060, 40, 240, 1000);
+                g.setColor(Color.WHITE); // цифры счётчика ходов
+                g.fillRect(150, 780, 160, 80);
                 int[][] b = queue.size() > 1 ? queue.remove(0) : queue.get(0);
                 if (jiggle) {
                     b = copy(b);
@@ -612,6 +614,29 @@ public class BrainTest {
                 }
                 check(tapped == 6, "монета видна на неигровом экране: бот тапает каждый кадр (" + tapped + " из 6, экран " + Vision.classify(animating) + ")");
             }
+        }
+        // Цифры ходов исчезли (заменены монетами неизвестного вида): бот всё равно понимает, что уровень пройден.
+        {
+            for (String n : new String[]{"14132.jpg", "14133.jpg", "14509.jpg", "14550.jpg"}) {
+                check(!Vision.countGone(load(dir + "/" + n)), "счётчик ходов на месте в игровом кадре " + n);
+            }
+            BufferedImage bi = ImageIO.read(new File(dir + "/14550.jpg"));
+            Graphics2D g2 = bi.createGraphics();
+            g2.setColor(new Color(190, 50, 50));
+            g2.fillRect(105, 755, 300, 160);
+            g2.dispose();
+            int[] px = new int[bi.getWidth() * bi.getHeight()];
+            bi.getRGB(0, 0, bi.getWidth(), bi.getHeight(), px, 0, bi.getWidth());
+            Frame gone = new Frame(px, bi.getWidth(), bi.getHeight());
+            check(Vision.countGone(gone) && Vision.classify(gone) == Vision.Screen.LEVEL, "пустой слот ходов распознан на экране уровня");
+            Brain gb2 = new Brain(31);
+            int taps = 0, mv = 0;
+            for (int i = 0; i < 8; i++) {
+                Brain.Action a = gb2.next(gone);
+                if (a.note.contains("finish animation")) taps++;
+                if (a.note.startsWith("move")) mv++;
+            }
+            check(taps >= 6 && mv == 0, "слот ходов пуст: бот тапает в центр, ходов не делает (тапов " + taps + ")");
         }
         System.out.println(failures == 0 ? "ALL BRAIN CHECKS PASSED" : (failures + " FAILURES"));
         System.exit(failures == 0 ? 0 : 1);
