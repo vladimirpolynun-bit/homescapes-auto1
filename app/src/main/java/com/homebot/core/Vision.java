@@ -84,6 +84,34 @@ public final class Vision {
         return frac(f, 110, 760, 400, 905, 2, c -> ((c >> 16) & 255) > 225 && ((c >> 8) & 255) > 225 && (c & 255) > 225) < 0.03;
     }
 
+    /** Отпечаток слота счётчика ходов (грубая выборка пикселей) - чтобы заметить, что цифры меняются. */
+    public static int[] movesSlotPrint(Frame f) {
+        int x0 = f.x(110), x1 = f.x(400), y0 = f.y(760), y1 = f.y(905);
+        int step = Math.max(2, f.x(6));
+        int nx = (x1 - x0) / step, ny = (y1 - y0) / step;
+        int[] out = new int[nx * ny];
+        int k = 0;
+        for (int j = 0; j < ny; j++) {
+            for (int i = 0; i < nx; i++) {
+                out[k++] = f.px[(y0 + j * step) * f.w + x0 + i * step];
+            }
+        }
+        return out;
+    }
+
+    /** Доля отличающихся точек между двумя отпечатками слота ходов. */
+    public static double movesSlotChange(int[] a, int[] b) {
+        if (a == null || b == null || a.length != b.length || a.length == 0) return 0;
+        int d = 0;
+        for (int i = 0; i < a.length; i++) {
+            int dr = Math.abs(((a[i] >> 16) & 255) - ((b[i] >> 16) & 255));
+            int dg = Math.abs(((a[i] >> 8) & 255) - ((b[i] >> 8) & 255));
+            int db = Math.abs((a[i] & 255) - (b[i] & 255));
+            if (dr + dg + db > 90) d++;
+        }
+        return d / (double) a.length;
+    }
+
     private static boolean vividGreen(int c) {
         int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
         return g >= 170 && r <= 110 && b <= 90 && g - r >= 90;

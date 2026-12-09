@@ -102,6 +102,12 @@ public final class Brain {
     /** Уровень пройден: на месте счётчика ходов монеты; пропускаем анимацию частыми тапами. */
     private boolean finishing;
     private int goneFrames;
+    // Финал со взломанным запасом ходов: уровень выигран, оставшиеся ходы превращаются в самолётики и монеты.
+    // Цифры счётчика при этом бегут вниз каждый кадр, а обычный ход меняет их один раз.
+    private int[] prevSlot;
+    private int slotChangeStreak;
+    private long frameNo;
+    private long finaleUntil = -1;
     private String lastPickKey = "";
     private int repeatPicks;
 
@@ -128,8 +134,21 @@ public final class Brain {
         // Второй признак: цифры счётчика ходов исчезли (экран при этом всё ещё похож на уровень).
         if (s == Vision.Screen.LEVEL && Vision.countGone(f)) goneFrames++;
         else goneFrames = 0;
+        frameNo++;
+        if (s == Vision.Screen.LEVEL) {
+            int[] slot = Vision.movesSlotPrint(f);
+            boolean changed = Vision.movesSlotChange(prevSlot, slot) > 0.015;
+            prevSlot = slot;
+            slotChangeStreak = changed ? slotChangeStreak + 1 : 0;
+            if (slotChangeStreak >= 3) finaleUntil = frameNo + 8;       // цифры бегут подряд: идёт финал
+            else if (changed && frameNo <= finaleUntil) finaleUntil = frameNo + 8;
+        } else {
+            prevSlot = null;
+            slotChangeStreak = 0;
+        }
+        boolean finale = frameNo <= finaleUntil;
         boolean coinsNow = s != Vision.Screen.MAP && s != Vision.Screen.POPUP_LEVEL && s != Vision.Screen.POPUP_PUZZLE
-                && (Vision.coinsInMoves(f) || goneFrames >= 2);
+                && (Vision.coinsInMoves(f) || goneFrames >= 2 || finale);
         if (coinsNow) {
             if (!finishing) {
                 finishing = true;
@@ -146,6 +165,7 @@ public final class Brain {
             return Action.tap(f.x(1200), f.y(540), 0, "skip finish animation");
         }
         finishing = false;
+        finaleUntil = -1;
         if (s == Vision.Screen.LEVEL) {
             outFrames = 0;
             inLevel = true;

@@ -655,6 +655,43 @@ public class BrainTest {
             }
             check(taps >= 6 && mv == 0, "слот ходов пуст: бот тапает в центр, ходов не делает (тапов " + taps + ")");
         }
+        // Финал с запасом ходов: цифры счётчика бегут каждый кадр, самолётики летят. Бот должен тапать, а не искать ходы.
+        {
+            BufferedImage baseImg = ImageIO.read(new File(dir + "/14550.jpg"));
+            Frame[] counting = new Frame[12];
+            for (int k = 0; k < counting.length; k++) {
+                BufferedImage bi = new BufferedImage(baseImg.getWidth(), baseImg.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g2 = bi.createGraphics();
+                g2.drawImage(baseImg, 0, 0, null);
+                g2.setColor(new Color(190, 50, 50));
+                g2.fillRect(140, 770, 230, 100);
+                g2.setColor(Color.WHITE);
+                g2.setFont(new Font("SansSerif", Font.BOLD, 90));
+                g2.drawString(String.valueOf(252 - k * 7), 150, 850);
+                g2.dispose();
+                int[] px = new int[bi.getWidth() * bi.getHeight()];
+                bi.getRGB(0, 0, bi.getWidth(), bi.getHeight(), px, 0, bi.getWidth());
+                counting[k] = new Frame(px, bi.getWidth(), bi.getHeight());
+            }
+            Brain fb = new Brain(41);
+            for (int i = 0; i < 6; i++) fb.next(counting[0]); // обычная игра: число не меняется
+            int taps = 0, moveActs = 0;
+            for (int k = 1; k < counting.length; k++) {
+                Brain.Action a = fb.next(counting[k]);
+                if (k >= 4) {
+                    if (a.note.contains("finish animation")) taps++;
+                    if (a.note.startsWith("move")) moveActs++;
+                }
+            }
+            check(taps >= 7 && moveActs == 0, "финал (цифры ходов бегут вниз): бот тапает в центр и не ходит; тапов " + taps + ", ходов " + moveActs);
+            // Обычная игра: цифра меняется один раз после хода - это не финал.
+            Brain nb = new Brain(42);
+            for (int i = 0; i < 5; i++) nb.next(counting[0]);
+            nb.next(counting[1]);
+            int tp = 0;
+            for (int i = 0; i < 6; i++) if (nb.next(counting[1]).note.contains("finish animation")) tp++;
+            check(tp == 0, "одно изменение числа ходов - не финал");
+        }
         System.out.println(failures == 0 ? "ALL BRAIN CHECKS PASSED" : (failures + " FAILURES"));
         System.exit(failures == 0 ? 0 : 1);
     }
