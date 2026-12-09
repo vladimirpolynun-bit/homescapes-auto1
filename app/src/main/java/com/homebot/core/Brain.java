@@ -101,9 +101,6 @@ public final class Brain {
     private String status = "Ожидание";
     /** Уровень пройден: на месте счётчика ходов монеты; пропускаем анимацию частыми тапами. */
     private boolean finishing;
-    private int finishFrames;
-    private int coinFrames;
-    private static final int FINISH_MAX_FRAMES = 60;
     private final Report report = new Report();
 
     public Report report() { return report; }
@@ -127,39 +124,26 @@ public final class Brain {
 
     private Action next0(Frame f) {
         Vision.Screen s = Vision.classify(f);
-        // Конец уровня: на месте счётчика ходов монеты. Дальше только быстрые тапы, ходов больше нет.
-        if (s == Vision.Screen.LEVEL || (s == Vision.Screen.UNKNOWN && inLevel)) {
-            if (Vision.coinsInMoves(f)) coinFrames++;
-            else coinFrames = 0;
-            if (!finishing && coinFrames >= 2) {
+        // Конец уровня: на месте счётчика ходов золотая монета. Пока она видна - тапаем в центр, на каком бы экране
+        // это ни было (во время анимации экран перестаёт выглядеть как уровень, монета всё равно видна).
+        boolean coinsNow = s != Vision.Screen.MAP && s != Vision.Screen.POPUP_LEVEL && s != Vision.Screen.POPUP_PUZZLE
+                && Vision.coinsInMoves(f);
+        if (coinsNow) {
+            if (!finishing) {
                 finishing = true;
-                finishFrames = 0;
                 if (movesThisLevel >= 1) levels++;
                 movesThisLevel = 0;
-                pending = null;
-                beforeGrid = null;
-                lastGrid = null;
             }
-        } else if (s != Vision.Screen.UNKNOWN) {
-            coinFrames = 0;
-        }
-        if (finishing) {
-            if (s == Vision.Screen.LEVEL || s == Vision.Screen.UNKNOWN) {
-                finishFrames++;
-                if (finishFrames <= FINISH_MAX_FRAMES) {
-                    inLevel = true;
-                    sinceLevel = 0;
-                    status = "Уровень пройден: пропускаю анимацию";
-                    return Action.tap(f.x(1200), f.y(540), 0, "skip finish animation");
-                }
-            }
-            // Карта или окно появились (или анимация слишком затянулась): уровень точно закончен.
-            finishing = false;
-            finishFrames = 0;
-            coinFrames = 0;
-            inLevel = false;
+            pending = null;
+            beforeGrid = null;
+            lastGrid = null;
+            inLevel = true;
+            sinceLevel = 0;
             outFrames = 0;
+            status = "Уровень пройден: пропускаю анимацию";
+            return Action.tap(f.x(1200), f.y(540), 0, "skip finish animation");
         }
+        finishing = false;
         if (s == Vision.Screen.LEVEL) {
             outFrames = 0;
             inLevel = true;

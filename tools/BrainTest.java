@@ -587,6 +587,33 @@ public class BrainTest {
             }
             check(tapsOk == 5, "сцену после уровня бот тапает сразу, без ожидания: " + tapsOk + " из 5");
         }
+        // Настоящая иконка монеты (с домиком) на месте счётчика ходов: тап в центр на ЛЮБОМ экране, пока монета видна.
+        {
+            BufferedImage coinImg = ImageIO.read(new File(dir + "/14547.jpg"));
+            String[] bases = {"14132.jpg", "14509.jpg"};
+            for (String bn : bases) {
+                BufferedImage bi = ImageIO.read(new File(dir + "/" + bn));
+                Graphics2D g2 = bi.createGraphics();
+                g2.drawImage(coinImg, 130, 765, 110, 93, null);
+                g2.dispose();
+                int[] px = new int[bi.getWidth() * bi.getHeight()];
+                bi.getRGB(0, 0, bi.getWidth(), bi.getHeight(), px, 0, bi.getWidth());
+                Frame withCoin = new Frame(px, bi.getWidth(), bi.getHeight());
+                check(Vision.coinsInMoves(withCoin), "настоящая монета распознана на " + bn + " (" + Vision.metrics(withCoin) + ")");
+                // затемняем верх и убираем панели, чтобы экран перестал быть "уровнем" (анимация конца уровня)
+                int[] px2 = px.clone();
+                for (int y = 0; y < bi.getHeight(); y++)
+                    for (int x = 600; x < bi.getWidth(); x++) px2[y * bi.getWidth() + x] = 0xFF405070;
+                Frame animating = new Frame(px2, bi.getWidth(), bi.getHeight());
+                Brain eb = new Brain(21);
+                int tapped = 0;
+                for (int i = 0; i < 6; i++) {
+                    Brain.Action a = eb.next(animating);
+                    if (a.note.contains("finish animation") && a.waitMs == 0) tapped++;
+                }
+                check(tapped == 6, "монета видна на неигровом экране: бот тапает каждый кадр (" + tapped + " из 6, экран " + Vision.classify(animating) + ")");
+            }
+        }
         System.out.println(failures == 0 ? "ALL BRAIN CHECKS PASSED" : (failures + " FAILURES"));
         System.exit(failures == 0 ? 0 : 1);
     }
