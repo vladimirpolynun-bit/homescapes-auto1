@@ -36,6 +36,20 @@ public final class Vision {
         return tileish(c) || grassish(c);
     }
 
+    /** Золото монеты (жёлто-оранжевое), не яркая лампа и не красная панель. */
+    private static boolean coinGold(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return r >= 215 && g >= 150 && g <= 225 && b <= 100 && r - b >= 130;
+    }
+
+    /**
+     * Уровень пройден: на месте счётчика ходов (слева внизу) вместо цифры появляются монеты.
+     * Пока идёт игра, там белые цифры на красной панели, золота нет.
+     */
+    public static boolean coinsInMoves(Frame f) {
+        return frac(f, 110, 760, 400, 905, 2, Vision::coinGold) >= 0.05;
+    }
+
     private static boolean vividGreen(int c) {
         int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
         return g >= 170 && r <= 110 && b <= 90 && g - r >= 90;
@@ -105,7 +119,8 @@ public final class Vision {
         double gear = frac(f, 185, 945, 305, 1045, 2, Vision::panelRed);
         double dimL = frac(f, 0, 120, 150, 900, 3, Vision::dark);
         double mapG = frac(f, 2180, 20, 2330, 110, 2, Vision::vividGreen);
-        return String.format(java.util.Locale.ROOT, "R%.2f G%.2f D%.2f M%.2f", redR, gear, dimL, mapG);
+        double coin = frac(f, 110, 760, 400, 905, 2, Vision::coinGold);
+        return String.format(java.util.Locale.ROOT, "R%.2f G%.2f D%.2f M%.2f C%.2f", redR, gear, dimL, mapG, coin);
     }
 
     // ------------------------------------------------------------------------------------------

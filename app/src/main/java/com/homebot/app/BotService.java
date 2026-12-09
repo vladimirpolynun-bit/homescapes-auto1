@@ -209,6 +209,7 @@ public class BotService extends AccessibilityService {
     private void loop() {
         Brain brain = new Brain(System.nanoTime());
         int shotFails = 0;
+        int errorsInRow = 0;
         String lastStatus = "";
         long lastShotAt = 0;
         try {
@@ -225,22 +226,52 @@ public class BotService extends AccessibilityService {
                     continue;
                 }
                 shotFails = 0;
-                Brain.Action a = brain.next(f);
-                String st = brain.status();
-                if (!st.equals(lastStatus)) {
-                    lastStatus = st;
-                    setStatus(st);
+                try {
+                    Brain.Action a = brain.next(f);
+                    String st = brain.status();
+                    if (!st.equals(lastStatus)) {
+                        lastStatus = st;
+                        setStatus(st);
+                    }
+                    perform(a);
+                    if (a.waitMs > 0) Thread.sleep(a.waitMs);
+                    errorsInRow = 0;
+                } catch (InterruptedException ie) {
+                    throw ie;
+                } catch (Throwable t) {
+                    // Ошибку не глотаем: пишем репорт, показываем в окошке и продолжаем работу.
+                    errorsInRow++;
+                    brain.report().error(t, "brain/perform, кадр " + f.w + "x" + f.h);
+                    saveReport(brain);
+                    setStatus("Ошибка: " + t.getClass().getSimpleName() + " (репорт сохранён)");
+                    if (errorsInRow >= 25) throw t;
+                    Thread.sleep(300);
                 }
-                perform(a);
-                if (a.waitMs > 0) Thread.sleep(a.waitMs);
             }
         } catch (InterruptedException ignored) {
             // остановка
         } catch (Throwable t) {
-            setStatus("Ошибка: " + t.getClass().getSimpleName());
+            brain.report().error(t, "loop");
+            saveReport(brain);
+            setStatus("Остановлен из-за ошибки: " + t.getClass().getSimpleName() + " - откройте приложение и нажмите «Репорт»");
         } finally {
             running = false;
             setToggleText("▶ Старт");
+        }
+    }
+
+    private void saveReport(Brain brain) {
+        try {
+            String text = brain.report().text("Android " + android.os.Build.VERSION.SDK_INT + ", "
+                    + android.os.Build.MODEL + " | " + brain.status());
+            java.io.File out = new java.io.File(getFilesDir(), "report.txt");
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(out);
+            try {
+                fo.write(text.getBytes("UTF-8"));
+            } finally {
+                fo.close();
+            }
+        } catch (Throwable ignored) {
         }
     }
 

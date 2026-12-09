@@ -73,6 +73,16 @@ public class MainActivity extends Activity {
         });
         root.addView(run);
 
+        Button rep = new Button(this);
+        rep.setText("Репорт (отправить журнал и ошибку)");
+        rep.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sendReport();
+            }
+        });
+        root.addView(rep);
+
         ScrollView sv = new ScrollView(this);
         sv.addView(root);
         setContentView(sv);
@@ -84,6 +94,34 @@ public class MainActivity extends Activity {
         boolean on = BotService.instance != null;
         state.setText(on ? "Служба включена" : "Служба выключена");
         state.setTextColor(on ? Color.rgb(20, 130, 40) : Color.rgb(190, 40, 40));
+    }
+
+    private void sendReport() {
+        String text;
+        try {
+            java.io.File in = new java.io.File(getFilesDir(), "report.txt");
+            if (!in.exists()) {
+                Toast.makeText(this, "Репорта пока нет: ошибок не было", Toast.LENGTH_LONG).show();
+                return;
+            }
+            java.io.FileInputStream fi = new java.io.FileInputStream(in);
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = fi.read(buf)) > 0) bo.write(buf, 0, n);
+            fi.close();
+            text = bo.toString("UTF-8");
+        } catch (Exception e) {
+            Toast.makeText(this, "Не удалось прочитать репорт: " + e, Toast.LENGTH_LONG).show();
+            return;
+        }
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("report", text));
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, text);
+        startActivity(Intent.createChooser(send, "Отправить репорт"));
+        Toast.makeText(this, "Репорт скопирован в буфер", Toast.LENGTH_LONG).show();
     }
 
     private void launch() {

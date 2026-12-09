@@ -99,6 +99,14 @@ public final class Brain {
     /** Сколько кадров ждём, не тапая, если только что был уровень (эффекты и вспышки закрывают поле). */
     private static final int HOLD_FRAMES = 10;
     private String status = "Ожидание";
+    /** Уровень пройден: на месте счётчика ходов монеты; пропускаем анимацию частыми тапами. */
+    private boolean finishing;
+    private int finishFrames;
+    private int coinFrames;
+    private static final int FINISH_MAX_FRAMES = 60;
+    private final Report report = new Report();
+
+    public Report report() { return report; }
 
     public Brain(long seed) {
         this.rnd = new Random(seed);
@@ -112,7 +120,46 @@ public final class Brain {
     public int mode() { return mode; }
 
     public Action next(Frame f) {
+        Action a = next0(f);
+        report.log(Vision.classify(f) + " | " + status + " | " + a.note);
+        return a;
+    }
+
+    private Action next0(Frame f) {
         Vision.Screen s = Vision.classify(f);
+        // Конец уровня: на месте счётчика ходов монеты. Дальше только быстрые тапы, ходов больше нет.
+        if (s == Vision.Screen.LEVEL || (s == Vision.Screen.UNKNOWN && inLevel)) {
+            if (Vision.coinsInMoves(f)) coinFrames++;
+            else coinFrames = 0;
+            if (!finishing && coinFrames >= 2) {
+                finishing = true;
+                finishFrames = 0;
+                if (movesThisLevel >= 1) levels++;
+                movesThisLevel = 0;
+                pending = null;
+                beforeGrid = null;
+                lastGrid = null;
+            }
+        } else if (s != Vision.Screen.UNKNOWN) {
+            coinFrames = 0;
+        }
+        if (finishing) {
+            if (s == Vision.Screen.LEVEL || s == Vision.Screen.UNKNOWN) {
+                finishFrames++;
+                if (finishFrames <= FINISH_MAX_FRAMES) {
+                    inLevel = true;
+                    sinceLevel = 0;
+                    status = "Уровень пройден: пропускаю анимацию";
+                    return Action.tap(f.x(1200), f.y(540), 0, "skip finish animation");
+                }
+            }
+            // Карта или окно появились (или анимация слишком затянулась): уровень точно закончен.
+            finishing = false;
+            finishFrames = 0;
+            coinFrames = 0;
+            inLevel = false;
+            outFrames = 0;
+        }
         if (s == Vision.Screen.LEVEL) {
             outFrames = 0;
             inLevel = true;
@@ -245,7 +292,9 @@ public final class Brain {
 
         if (pending != null) {
             MoveFinder.Move m = pending;
-            boolean changed = Board.diff(beforeGrid, cur) >= 3
+            boolean sameDims = beforeGrid != null && beforeGrid.length == cur.length
+                    && beforeGrid[0].length == cur[0].length;
+            boolean changed = !sameDims || Board.diff(beforeGrid, cur) >= 3
                     || (cur[m.r1][m.c1] != beforeGrid[m.r1][m.c1] && cur[m.r2][m.c2] != beforeGrid[m.r2][m.c2]);
             if (!changed) {
                 unchanged++;

@@ -521,6 +521,51 @@ public class BrainTest {
             Board gbd = Vision.parseBoard(grass);
             check(gbd != null && gbd.g.length >= 8 && gbd.g[0].length >= 10, "поле с травой разобрано (>=8 строк, >=10 столбцов)");
         }
+        // Конец уровня: монеты на месте счётчика ходов. Играющие кадры не должны давать ложных срабатываний.
+        {
+            String[] lv = {"14132.jpg", "14133.jpg", "14509.jpg"};
+            for (String n : lv) {
+                Frame f = load(dir + "/" + n);
+                check(!Vision.coinsInMoves(f), "нет монет в игровом кадре " + n + " (" + Vision.metrics(f) + ")");
+            }
+            for (String n : new String[]{"14130.jpg", "14131.jpg", "14134.jpg", "14135.jpg"}) {
+                Frame f = load(dir + "/" + n);
+                Brain tb = new Brain(3);
+                Brain.Action a = tb.next(f);
+                check(!a.note.contains("finish"), "карта/окно не принимается за конец уровня: " + n);
+            }
+            // Синтетика: рисуем золотые монеты на месте счётчика ходов в живом кадре.
+            Frame base = load(dir + "/14132.jpg");
+            int[] px = base.px.clone();
+            Frame coin = new Frame(px, base.w, base.h);
+            int cx0 = coin.x(150), cy0 = coin.y(790), rad = coin.x(32);
+            for (int k = 0; k < 3; k++) {
+                int ccx = cx0 + k * coin.x(75);
+                for (int y = cy0 - rad; y <= cy0 + rad; y++)
+                    for (int x = ccx - rad; x <= ccx + rad; x++)
+                        if ((x - ccx) * (x - ccx) + (y - cy0) * (y - cy0) <= rad * rad)
+                            px[y * coin.w + x] = 0xFFFFC030;
+            }
+            check(Vision.coinsInMoves(coin), "монеты на месте ходов распознаны (" + Vision.metrics(coin) + ")");
+            check(Vision.classify(coin) == Vision.Screen.LEVEL, "кадр с монетами всё ещё уровень");
+            Brain cb = new Brain(7);
+            for (int i = 0; i < 4; i++) cb.next(base); // сыграли пару ходов
+            int movesBefore = cb.moves();
+            boolean tapped = false, moved = false;
+            for (int i = 0; i < 12; i++) {
+                Brain.Action a = cb.next(coin);
+                if (a.note.contains("finish")) tapped = true;
+                if (a.note.startsWith("move")) moved = true;
+            }
+            check(tapped && !moved, "на экране с монетами бот только тапает, ходов не делает");
+            // Потом пришла карта: возвращается в обычный режим и сразу кликает уровень.
+            Frame map = load(dir + "/14130.jpg");
+            Brain.Action ma = null;
+            for (int i = 0; i < 4; i++) ma = cb.next(map);
+            check(ma != null && ma.note.contains("map") || ma.note.contains("level") || ma.note.contains("tap"),
+                    "после монет и карты бот снова работает: " + ma.note);
+            check(!cb.report().text("t").isEmpty() && cb.report().text("t").contains("Последние действия"), "репорт формируется");
+        }
         System.out.println(failures == 0 ? "ALL BRAIN CHECKS PASSED" : (failures + " FAILURES"));
         System.exit(failures == 0 ? 0 : 1);
     }
