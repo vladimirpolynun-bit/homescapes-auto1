@@ -9,6 +9,11 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
+import android.view.MotionEvent;
+import android.view.animation.OvershootInterpolator;
+import android.view.animation.DecelerateInterpolator;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -23,12 +28,17 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    static final int BLUE = Color.rgb(47, 123, 255);
-    static final int BLUE_DARK = Color.rgb(20, 48, 95);
-    static final int BLUE_SOFT = Color.rgb(234, 242, 255);
-    static final int GRAY_BLUE = Color.rgb(101, 120, 150);
+    // неоново-розовый на чёрном
+    static final int PINK = Color.rgb(255, 46, 147);
+    static final int PINK_SOFT = Color.rgb(60, 14, 40);
+    static final int INK = Color.rgb(10, 7, 16);
+    static final int CARD = Color.rgb(22, 14, 30);
+    static final int TEXT = Color.rgb(255, 232, 244);
+    static final int MUTED = Color.rgb(176, 150, 170);
 
     private TextView state;
+    private TextView banner;
+    private TextView logoView;
     private float dens;
 
     private int dp(float v) {
@@ -59,30 +69,41 @@ public class MainActivity extends Activity {
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setPadding(dp(22), dp(40), dp(22), dp(28));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.WHITE, Color.rgb(222, 236, 255)});
+                new int[]{INK, Color.rgb(38, 8, 34)});
         root.setBackground(bg);
 
         // логотип
         TextView logo = new TextView(this);
         logo.setText("▶");
         logo.setTextSize(30);
-        logo.setTextColor(Color.WHITE);
+        logo.setTextColor(PINK);
+        logo.setShadowLayer(18f, 0f, 0f, PINK);
         logo.setGravity(Gravity.CENTER);
-        logo.setBackground(shape(BLUE, 36, 0, 0));
+        logo.setBackground(shape(INK, 36, PINK, 2.5f));
+        logoView = logo;
+        ObjectAnimator lx = ObjectAnimator.ofFloat(logo, "scaleX", 1f, 1.1f);
+        ObjectAnimator ly = ObjectAnimator.ofFloat(logo, "scaleY", 1f, 1.1f);
+        for (ObjectAnimator an : new ObjectAnimator[]{lx, ly}) {
+            an.setDuration(900);
+            an.setRepeatCount(ValueAnimator.INFINITE);
+            an.setRepeatMode(ValueAnimator.REVERSE);
+            an.start();
+        }
         root.addView(logo, new LinearLayout.LayoutParams(dp(72), dp(72)));
 
         TextView title = new TextView(this);
         title.setText("Homescapes Авто");
         title.setTextSize(26);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(BLUE_DARK);
+        title.setTextColor(TEXT);
+        title.setShadowLayer(16f, 0f, 0f, PINK);
         title.setGravity(Gravity.CENTER);
         root.addView(title, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 14));
 
         TextView sub = new TextView(this);
         sub.setText("Сам проходит уровни, пока вы отдыхаете");
         sub.setTextSize(14);
-        sub.setTextColor(GRAY_BLUE);
+        sub.setTextColor(MUTED);
         sub.setGravity(Gravity.CENTER);
         root.addView(sub, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 4));
 
@@ -93,11 +114,21 @@ public class MainActivity extends Activity {
         state.setPadding(dp(16), dp(7), dp(16), dp(7));
         root.addView(state, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 14));
 
+        banner = new TextView(this);
+        banner.setTextSize(18);
+        banner.setTypeface(Typeface.DEFAULT_BOLD);
+        banner.setTextColor(INK);
+        banner.setGravity(Gravity.CENTER);
+        banner.setPadding(dp(22), dp(12), dp(22), dp(12));
+        banner.setBackground(shape(PINK, 26, Color.WHITE, 1.5f));
+        banner.setAlpha(0f);
+        root.addView(banner, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 14));
+
         root.addView(step("1", "Включите службу",
                 "Нажмите кнопку ниже, найдите «Homescapes Авто» в списке и включите. Нужно один раз."),
                 lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 22));
         root.addView(step("2", "Запустите",
-                "Откроется игра, а поверх неё появится круглая бело-синяя кнопка. Её можно перетащить."),
+                "Откроется игра, а поверх неё появится неоново-розовая кнопка. Её можно перетащить за кнопку или за строку статуса."),
                 lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 10));
         root.addView(step("3", "Нажмите на кнопку",
                 "На карте нажмите ▶. Бот сам играет, пропускает анимации и головоломки. Ещё раз нажмите, чтобы остановить."),
@@ -108,8 +139,10 @@ public class MainActivity extends Activity {
         enable.setAllCaps(false);
         enable.setTextSize(16);
         enable.setTypeface(Typeface.DEFAULT_BOLD);
-        enable.setTextColor(BLUE);
-        enable.setBackground(shape(Color.WHITE, 16, BLUE, 1.5f));
+        enable.setTextColor(PINK);
+        enable.setShadowLayer(10f, 0f, 0f, PINK);
+        enable.setBackground(shape(INK, 16, PINK, 2f));
+        pressEffect(enable);
         enable.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -123,8 +156,9 @@ public class MainActivity extends Activity {
         run.setAllCaps(false);
         run.setTextSize(17);
         run.setTypeface(Typeface.DEFAULT_BOLD);
-        run.setTextColor(Color.WHITE);
-        run.setBackground(shape(BLUE, 16, 0, 0));
+        run.setTextColor(INK);
+        run.setBackground(shape(PINK, 16, Color.WHITE, 1.5f));
+        pressEffect(run);
         run.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -139,20 +173,33 @@ public class MainActivity extends Activity {
         setContentView(sv);
     }
 
+    private int stepIndex = 0;
+
     private View step(String num, String head, String body) {
+        View v = stepInner(num, head, body);
+        v.setAlpha(0f);
+        v.setTranslationY(dp(40));
+        v.animate().alpha(1f).translationY(0f).setDuration(520).setStartDelay(250L + 160L * stepIndex)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        stepIndex++;
+        return v;
+    }
+
+    private View stepInner(String num, String head, String body) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(14), dp(14), dp(14));
-        row.setBackground(shape(Color.WHITE, 18, Color.rgb(214, 228, 250), 1));
+        row.setBackground(shape(CARD, 18, PINK, 1.2f));
 
         TextView badge = new TextView(this);
         badge.setText(num);
         badge.setTextSize(16);
         badge.setTypeface(Typeface.DEFAULT_BOLD);
-        badge.setTextColor(BLUE);
+        badge.setTextColor(PINK);
+        badge.setShadowLayer(10f, 0f, 0f, PINK);
         badge.setGravity(Gravity.CENTER);
-        badge.setBackground(shape(BLUE_SOFT, 18, 0, 0));
+        badge.setBackground(shape(PINK_SOFT, 18, 0, 0));
         row.addView(badge, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
         LinearLayout col = new LinearLayout(this);
@@ -164,16 +211,50 @@ public class MainActivity extends Activity {
         h.setText(head);
         h.setTextSize(16);
         h.setTypeface(Typeface.DEFAULT_BOLD);
-        h.setTextColor(BLUE_DARK);
+        h.setTextColor(TEXT);
         col.addView(h);
 
         TextView b = new TextView(this);
         b.setText(body);
         b.setTextSize(13);
-        b.setTextColor(GRAY_BLUE);
+        b.setTextColor(MUTED);
         col.addView(b, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 2));
         row.addView(col, cp);
         return row;
+    }
+
+    /** Кнопка слегка «вжимается» при касании. */
+    private void pressEffect(final View b) {
+        b.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                int a = e.getAction();
+                if (a == MotionEvent.ACTION_DOWN) {
+                    v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(90).start();
+                } else if (a == MotionEvent.ACTION_UP || a == 3) {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
+                }
+                return false;
+            }
+        });
+    }
+
+    private void showBanner(String text, boolean ok) {
+        banner.setText(text);
+        banner.setBackground(shape(ok ? PINK : Color.rgb(90, 20, 40), 26, Color.WHITE, 1.5f));
+        banner.setTextColor(ok ? INK : TEXT);
+        banner.setAlpha(0f);
+        banner.setScaleX(0.3f);
+        banner.setScaleY(0.3f);
+        banner.setTranslationX(0f);
+        banner.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(480)
+                .setInterpolator(new OvershootInterpolator(2.2f)).start();
+        if (!ok) {
+            ObjectAnimator shake = ObjectAnimator.ofFloat(banner, "translationX", 0f, -dp(14), dp(14), -dp(9), dp(9), 0f);
+            shake.setDuration(420);
+            shake.setStartDelay(300);
+            shake.start();
+        }
     }
 
     @Override
@@ -181,17 +262,31 @@ public class MainActivity extends Activity {
         super.onResume();
         boolean on = BotService.instance != null;
         state.setText(on ? "●  Служба включена" : "●  Служба выключена");
-        state.setTextColor(on ? Color.rgb(16, 150, 90) : Color.rgb(210, 70, 70));
-        state.setBackground(shape(on ? Color.rgb(224, 247, 236) : Color.rgb(252, 232, 232), 20, 0, 0));
+        state.setTextColor(on ? Color.rgb(80, 255, 190) : Color.rgb(255, 120, 140));
+        state.setShadowLayer(10f, 0f, 0f, on ? Color.rgb(80, 255, 190) : Color.rgb(255, 80, 110));
+        state.setBackground(shape(INK, 20, on ? Color.rgb(80, 255, 190) : Color.rgb(255, 80, 110), 1.5f));
     }
 
     private void launch() {
-        BotService s = BotService.instance;
+        final BotService s = BotService.instance;
         if (s == null) {
-            Toast.makeText(this, "Сначала включите службу (кнопка «Включить службу»)", Toast.LENGTH_LONG).show();
+            showBanner("Сначала включите службу", false);
             return;
         }
         s.showOverlay();
+        showBanner("✔  Успешный запуск", true);
+        ObjectAnimator spin = ObjectAnimator.ofFloat(logoView, "rotation", 0f, 360f);
+        spin.setDuration(700);
+        spin.start();
+        banner.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                openGame();
+            }
+        }, 1100);
+    }
+
+    private void openGame() {
         Intent game = findGame();
         if (game != null) {
             game.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

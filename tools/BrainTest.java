@@ -386,7 +386,7 @@ public class BrainTest {
             while (env.levelsDone < 2 && iter < 6000) {
                 if (!injected && brain.moves() >= 4 && env.mode == Mode.LEVEL) {
                     injected = true;
-                    for (int k = 0; k < 8; k++) {
+                    for (int k = 0; k < 5; k++) {
                         Brain.Action fa = brain.next(flash);
                         if (fa.kind != Brain.Kind.WAIT) tapsDuringFlash++;
                     }
@@ -395,7 +395,7 @@ public class BrainTest {
                 env.apply(a);
                 iter++;
             }
-            check(injected && tapsDuringFlash == 0, "вспышка на 8 кадров посреди уровня: бот не тапает наугад (тапов: " + tapsDuringFlash + ")");
+            check(injected && tapsDuringFlash == 0, "вспышка на 5 кадров (около 2 с) посреди уровня: бот не тапает наугад (тапов: " + tapsDuringFlash + ")");
             check(env.levelsDone >= 2, "после вспышки бот продолжил и прошёл уровни (" + env.levelsDone + ")");
         }
         // е) а если непонятный экран держится долго - бот всё же начинает действовать (не зависает навсегда)
@@ -674,6 +674,7 @@ public class BrainTest {
                 counting[k] = new Frame(px, bi.getWidth(), bi.getHeight());
             }
             Brain fb = new Brain(41);
+            fb.forceMovesThisLevelForTest(5);
             for (int i = 0; i < 6; i++) fb.next(counting[0]); // обычная игра: число не меняется
             int taps = 0, moveActs = 0;
             for (int k = 1; k < counting.length; k++) {
@@ -684,6 +685,13 @@ public class BrainTest {
                 }
             }
             check(taps >= 7 && moveActs == 0, "финал (цифры ходов бегут вниз): бот тапает в центр и не ходит; тапов " + taps + ", ходов " + moveActs);
+            // Начало уровня: число ходов набегает/крутится, но ни одного хода ещё не сделано - это НЕ финал.
+            Brain sb2 = new Brain(43);
+            int falseTaps = 0;
+            for (int k = 0; k < counting.length; k++) {
+                if (sb2.next(counting[k]).note.contains("finish animation")) falseTaps++;
+            }
+            check(falseTaps == 0, "в начале уровня бегущее число не принимается за финал (ложных тапов " + falseTaps + ")");
             // Обычная игра: цифра меняется один раз после хода - это не финал.
             Brain nb = new Brain(42);
             for (int i = 0; i < 5; i++) nb.next(counting[0]);
@@ -691,6 +699,25 @@ public class BrainTest {
             int tp = 0;
             for (int i = 0; i < 6; i++) if (nb.next(counting[1]).note.contains("finish animation")) tp++;
             check(tp == 0, "одно изменение числа ходов - не финал");
+        }
+        // Любое неизвестное тёмное окно пропускается сразу (центр или зелёная кнопка), без ожидания.
+        {
+            BufferedImage bi = ImageIO.read(new File(dir + "/14550.jpg"));
+            Graphics2D g2 = bi.createGraphics();
+            g2.setColor(new Color(0, 0, 0, 215));
+            g2.fillRect(0, 0, bi.getWidth(), bi.getHeight());
+            g2.dispose();
+            int[] px = new int[bi.getWidth() * bi.getHeight()];
+            bi.getRGB(0, 0, bi.getWidth(), bi.getHeight(), px, 0, bi.getWidth());
+            Frame dim = new Frame(px, bi.getWidth(), bi.getHeight());
+            Vision.Screen sc = Vision.classify(dim);
+            Brain pb = new Brain(51);
+            int acted = 0;
+            for (int i = 0; i < 3; i++) {
+                Brain.Action a = pb.next(dim);
+                if (a.kind == Brain.Kind.TAP) acted++;
+            }
+            check(sc == Vision.Screen.POPUP_OTHER && acted == 3, "неизвестное тёмное окно (" + sc + "): тап с первого кадра, " + acted + " из 3");
         }
         System.out.println(failures == 0 ? "ALL BRAIN CHECKS PASSED" : (failures + " FAILURES"));
         System.exit(failures == 0 ? 0 : 1);

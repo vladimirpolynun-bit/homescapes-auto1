@@ -2,6 +2,8 @@ package com.homebot.app;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
@@ -18,6 +20,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.animation.OvershootInterpolator;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -45,6 +48,10 @@ public class BotService extends AccessibilityService {
     private TextView toggle;
     private TextView statusView;
     private WindowManager.LayoutParams overlayLp;
+    private ObjectAnimator pulseX, pulseY;
+
+    static final int PINK = Color.rgb(255, 46, 147);
+    static final int INK = Color.rgb(12, 8, 18);
 
     private static final long MIN_SHOT_INTERVAL_MS = 345;
 
@@ -103,60 +110,24 @@ public class BotService extends AccessibilityService {
                 toggle.setTypeface(Typeface.DEFAULT_BOLD);
                 toggle.setTextSize(18);
                 applyToggleLook(false);
-                toggle.setOnTouchListener(new View.OnTouchListener() {
-                    private float downX, downY;
-                    private int startX, startY;
-                    private boolean moved;
-
-                    @Override
-                    public boolean onTouch(View v, MotionEvent e) {
-                        if (overlayLp == null || overlay == null) return false;
-                        switch (e.getAction()) {
-                            case MotionEvent.ACTION_DOWN:
-                                downX = e.getRawX();
-                                downY = e.getRawY();
-                                startX = overlayLp.x;
-                                startY = overlayLp.y;
-                                moved = false;
-                                return true;
-                            case MotionEvent.ACTION_MOVE:
-                                float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
-                                if (Math.abs(dx) + Math.abs(dy) > 24) moved = true;
-                                if (moved) {
-                                    overlayLp.x = startX + (int) dx;
-                                    overlayLp.y = startY + (int) dy;
-                                    try {
-                                        wm.updateViewLayout(overlay, overlayLp);
-                                    } catch (Exception ignored) {
-                                    }
-                                }
-                                return true;
-                            case MotionEvent.ACTION_UP:
-                                if (!moved) {
-                                    if (running) stopBot();
-                                    else startBot();
-                                }
-                                return true;
-                            default:
-                                return true;
-                        }
-                    }
-                });
+                toggle.setOnTouchListener(dragListener(true));
                 overlay.addView(toggle, new LinearLayout.LayoutParams(h, h));
 
                 // белая «таблетка» со статусом
                 statusView = new TextView(BotService.this);
-                statusView.setTextColor(Color.rgb(20, 48, 95));
+                statusView.setTextColor(Color.rgb(255, 214, 236));
+                statusView.setShadowLayer(10f, 0f, 0f, PINK);
                 statusView.setTextSize(11);
-                statusView.setText("Готов");
+                statusView.setText("✔ Успешный запуск");
                 statusView.setGravity(Gravity.CENTER_VERTICAL);
                 statusView.setMaxLines(2);
                 statusView.setPadding(h / 3, 0, h / 3, 0);
                 GradientDrawable pill = new GradientDrawable();
-                pill.setColor(Color.argb(235, 255, 255, 255));
+                pill.setColor(Color.argb(240, 12, 8, 18));
                 pill.setCornerRadius(h / 2f);
-                pill.setStroke(Math.max(2, h / 28), Color.rgb(47, 123, 255));
+                pill.setStroke(Math.max(2, h / 28), PINK);
                 statusView.setBackground(pill);
+                statusView.setOnTouchListener(dragListener(false));
                 LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(w - h * 2, (int) (h * 0.78));
                 sp.setMargins(gap, 0, gap, 0);
                 overlay.addView(statusView, sp);
@@ -166,11 +137,12 @@ public class BotService extends AccessibilityService {
                 close.setText("✕");
                 close.setTextSize(13);
                 close.setGravity(Gravity.CENTER);
-                close.setTextColor(Color.rgb(47, 123, 255));
+                close.setTextColor(PINK);
+                close.setShadowLayer(8f, 0f, 0f, PINK);
                 GradientDrawable cg = new GradientDrawable();
                 cg.setShape(GradientDrawable.OVAL);
-                cg.setColor(Color.argb(235, 255, 255, 255));
-                cg.setStroke(Math.max(2, h / 28), Color.rgb(47, 123, 255));
+                cg.setColor(Color.argb(240, 12, 8, 18));
+                cg.setStroke(Math.max(2, h / 28), PINK);
                 close.setBackground(cg);
                 close.setOnClickListener(new View.OnClickListener() {
                     @Override
@@ -194,6 +166,21 @@ public class BotService extends AccessibilityService {
                 overlayLp = lp;
                 try {
                     wm.addView(overlay, lp);
+                    overlay.setAlpha(0f);
+                    overlay.setScaleX(0.6f);
+                    overlay.setScaleY(0.6f);
+                    overlay.setPivotX(0f);
+                    overlay.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(500)
+                            .setInterpolator(new OvershootInterpolator(1.6f)).start();
+                    main.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (statusView != null && !running
+                                    && "✔ Успешный запуск".contentEquals(statusView.getText())) {
+                                statusView.setText("Готов. Нажмите ▶");
+                            }
+                        }
+                    }, 2200);
                 } catch (Exception e) {
                     overlay = null;
                 }
@@ -228,24 +215,82 @@ public class BotService extends AccessibilityService {
         });
     }
 
-    /** Круглая кнопка: в покое белая с синим ▶, во время работы синяя с белым ■. */
+    /** Круглая кнопка: в покое чёрная с неоново-розовым ▶, во время работы розовая с чёрным ■ и пульсацией. */
     private void applyToggleLook(boolean on) {
         if (toggle == null) return;
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
-        int blue = Color.rgb(47, 123, 255);
         if (on) {
-            g.setColor(blue);
+            g.setColor(PINK);
             g.setStroke(4, Color.WHITE);
-            toggle.setTextColor(Color.WHITE);
+            toggle.setTextColor(INK);
+            toggle.setShadowLayer(0f, 0f, 0f, PINK);
             toggle.setText("■");
         } else {
-            g.setColor(Color.WHITE);
-            g.setStroke(5, blue);
-            toggle.setTextColor(blue);
+            g.setColor(INK);
+            g.setStroke(5, PINK);
+            toggle.setTextColor(PINK);
+            toggle.setShadowLayer(14f, 0f, 0f, PINK);
             toggle.setText("▶");
         }
         toggle.setBackground(g);
+        if (pulseX != null) pulseX.cancel();
+        if (pulseY != null) pulseY.cancel();
+        toggle.setScaleX(1f);
+        toggle.setScaleY(1f);
+        if (on) {
+            pulseX = ObjectAnimator.ofFloat(toggle, "scaleX", 1f, 1.14f);
+            pulseY = ObjectAnimator.ofFloat(toggle, "scaleY", 1f, 1.14f);
+            for (ObjectAnimator a : new ObjectAnimator[]{pulseX, pulseY}) {
+                a.setDuration(650);
+                a.setRepeatCount(ValueAnimator.INFINITE);
+                a.setRepeatMode(ValueAnimator.REVERSE);
+                a.start();
+            }
+        }
+    }
+
+    /** Перетаскивание всего окошка за кнопку или за строку статуса; короткое касание кнопки запускает или останавливает бота. */
+    private View.OnTouchListener dragListener(final boolean tapToggles) {
+        return new View.OnTouchListener() {
+            private float downX, downY;
+            private int startX, startY;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                if (overlayLp == null || overlay == null) return false;
+                switch (e.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = e.getRawX();
+                        downY = e.getRawY();
+                        startX = overlayLp.x;
+                        startY = overlayLp.y;
+                        moved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                        if (Math.abs(dx) + Math.abs(dy) > 24) moved = true;
+                        if (moved) {
+                            overlayLp.x = startX + (int) dx;
+                            overlayLp.y = startY + (int) dy;
+                            try {
+                                wm.updateViewLayout(overlay, overlayLp);
+                            } catch (Exception ignored) {
+                            }
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (!moved && tapToggles) {
+                            if (running) stopBot();
+                            else startBot();
+                        }
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        };
     }
 
     private void setToggleOn(final boolean on) {

@@ -117,6 +117,8 @@ public final class Brain {
     }
 
     public int moves() { return moves; }
+    /** Только для тестов. */
+    public void forceMovesThisLevelForTest(int n) { movesThisLevel = n; }
     public int levels() { return levels; }
     public int failedMoves() { return failedMoves; }
     public String status() { return status; }
@@ -139,9 +141,15 @@ public final class Brain {
             int[] slot = Vision.movesSlotPrint(f);
             boolean changed = Vision.movesSlotChange(prevSlot, slot) > 0.015;
             prevSlot = slot;
-            slotChangeStreak = changed ? slotChangeStreak + 1 : 0;
-            if (slotChangeStreak >= 3) finaleUntil = frameNo + 8;       // цифры бегут подряд: идёт финал
-            else if (changed && frameNo <= finaleUntil) finaleUntil = frameNo + 8;
+            // В начале уровня число ходов тоже "крутится" (набегает), это не финал. Финал возможен только после
+            // нескольких настоящих ходов на этом уровне.
+            if (movesThisLevel < 3) {
+                slotChangeStreak = 0;
+            } else {
+                slotChangeStreak = changed ? slotChangeStreak + 1 : 0;
+                if (slotChangeStreak >= 3) finaleUntil = frameNo + 8;       // цифры бегут подряд: идёт финал
+                else if (changed && frameNo <= finaleUntil) finaleUntil = frameNo + 8;
+            }
         } else {
             prevSlot = null;
             slotChangeStreak = 0;
@@ -183,15 +191,9 @@ public final class Brain {
             }
             return Action.tap(f.x(1200), f.y(540), 0, "skip finish scene");
         }
-        // Тёмное окно сразу после уровня (награда, итог): это точно не эффект поля, нажимаем в центр без ожидания.
-        if (s == Vision.Screen.POPUP_OTHER && inLevel && movesThisLevel > 0) {
-            status = "Окно после уровня: пропускаю";
-            return Action.tap(f.x(1200), f.y(540), 0, "skip popup after level");
-        }
         // Только что играли и экран вдруг непонятный (вспышка бустера, эффект, мигание): это не конец уровня.
         // Ничего не нажимаем, чтобы не сбить игру, и просто ждём. Настоящий конец уровня придёт как карта или окно.
-        if ((s == Vision.Screen.UNKNOWN || s == Vision.Screen.POPUP_OTHER)
-                && inLevel && movesThisLevel > 0 && sinceLevel <= HOLD_FRAMES) {
+        if (s == Vision.Screen.UNKNOWN && inLevel && movesThisLevel > 0 && sinceLevel <= HOLD_FRAMES) {
             status = "Уровень: экран закрыт эффектом, жду";
             return Action.wait(0, "hold: effect over level");
         }
@@ -278,11 +280,12 @@ public final class Brain {
 
     private Action onUnknown(Frame f, boolean popup) {
         unknownFrames++;
-        if (unknownFrames < 6) {
-            if (!popup) status = "Жду (загрузка/анимация) " + Vision.metrics(f);
+        // Тёмное неизвестное окно пропускаем сразу, как любое другое; непонятный экран без окна (загрузка) ждём чуть-чуть.
+        if (!popup && unknownFrames < 3) {
+            status = "Жду (загрузка/анимация) " + Vision.metrics(f);
             return Action.wait(100, "unknown wait");
         }
-        if (unknownFrames > 120) {
+        if (!popup && unknownFrames > 120) {
             status = "Игра не видна. Открой игру";
             return Action.wait(1200, "idle: game not visible");
         }
