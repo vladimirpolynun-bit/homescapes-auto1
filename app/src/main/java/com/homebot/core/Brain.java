@@ -79,6 +79,10 @@ public final class Brain {
     private int unchanged;
     private int pendWait;
     private int idleWait;
+    private int calmStreak;
+    private int idleCap = 6;
+    private int pendCap = 8;
+    private int capHits;
     private int fails;
     private int mode;
     private int noMoves;
@@ -211,6 +215,9 @@ public final class Brain {
                 status = "Запускаю уровень";
                 playedThisLevel = 0;
                 movesThisLevel = 0;
+                idleCap = 6;
+                pendCap = 8;
+                capHits = 0;
                 finishing = false;
                 finaleUntil = -1;
                 return Action.tap(f.x(1200), f.y(945), 900, "play level");
@@ -319,7 +326,10 @@ public final class Brain {
         // "Спокойное" поле: два соседних кадра почти одинаковы (допускаем шум от подсказок) и ничего не висит в воздухе.
         boolean calm = lastGrid != null && Board.diff(lastGrid, cur) <= NOISE;
         lastGrid = Board.copyOf(cur);
-        boolean stable = calm && b.gravityOk();
+        calmStreak = calm ? calmStreak + 1 : 0;
+        // Поле стоит на месте, но "гравитация" не сходится (клетка с необычным видом распознана как пустая) - дальше ждать
+        // бессмысленно: два спокойных кадра подряд достаточно.
+        boolean stable = calm && (b.gravityOk() || calmStreak >= 2);
 
         if (pending != null) {
             MoveFinder.Move m = pending;
@@ -362,7 +372,7 @@ public final class Brain {
                 idleWait = 0;
                 return Action.wait(0, "move failed");
             }
-            if (!stable && pendWait < 12) {
+            if (!stable && pendWait < pendCap) {
                 pendWait++;
                 status = "Уровень: жду, пока всё упадёт";
                 return Action.wait(0, "settling");
@@ -381,8 +391,16 @@ public final class Brain {
             pendWait = 0;
         }
 
-        if (!stable && idleWait < 8) {
+        if (!stable && idleWait < idleCap) {
             idleWait++;
+            if (idleWait == idleCap) {
+                // ждали до упора: поле не успокаивается (постоянная анимация). Дальше на этом уровне ждём меньше.
+                capHits++;
+                if (capHits >= 2) {
+                    idleCap = 2;
+                    pendCap = 3;
+                }
+            }
             status = "Уровень: жду стабилизации";
             return Action.wait(0, "wait stable");
         }

@@ -155,7 +155,58 @@ public final class Vision {
     }
 
     /** Определяет, какой сейчас экран. */
+    /**
+     * Цвет панелей интерфейса уровня зависит от комнаты (красный, винный, малиновый и т.д.). Поэтому уровень узнаём ещё и
+     * по структуре: боковые панели слева и справа - ярко окрашенные и одного оттенка. На карте и в окнах так не бывает,
+     * а затемнённая подложка окна делает цвета тусклыми.
+     */
+    static boolean panelsLookLikeLevel(Frame f) {
+        double[] l = stripHue(f, 112, 126, 420, 880);
+        double[] r = stripHue(f, 2070, 2086, 200, 900);
+        if (l[0] < 0.80 || r[0] < 0.80) return false;
+        double d = Math.abs(l[1] - r[1]);
+        d = Math.min(d, 360 - d);
+        return d <= 15;
+    }
+
+    /** {доля ярких насыщенных точек, медианный оттенок в градусах} для вертикальной полосы (опорные координаты 2400x1080). */
+    private static double[] stripHue(Frame f, int rx0, int rx1, int ry0, int ry1) {
+        int x0 = f.x(rx0), x1 = Math.max(x0 + 1, f.x(rx1)), y0 = f.y(ry0), y1 = f.y(ry1);
+        java.util.ArrayList<Double> hs = new java.util.ArrayList<>();
+        int tot = 0;
+        for (int y = y0; y < y1; y += 3) {
+            for (int x = x0; x < x1; x += 2) {
+                int c = f.px[y * f.w + x];
+                int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+                tot++;
+                if (mx == 0) continue;
+                double sat = (mx - mn) / (double) mx, val = mx / 255.0;
+                if (sat < 0.45 || val < 0.5) continue;
+                double h;
+                double dd = mx - mn;
+                if (mx == r) h = 60 * (((g - b) / dd) % 6);
+                else if (mx == g) h = 60 * ((b - r) / dd + 2);
+                else h = 60 * ((r - g) / dd + 4);
+                if (h < 0) h += 360;
+                hs.add(h);
+            }
+        }
+        if (tot == 0 || hs.isEmpty()) return new double[]{0, -1};
+        java.util.Collections.sort(hs);
+        return new double[]{hs.size() / (double) tot, hs.get(hs.size() / 2)};
+    }
+
     public static Screen classify(Frame f) {
+        // Панели уровня яркие и одного оттенка; у затемнённого окна цвета тусклые, так что проверка безопасна.
+        // Быстрая проверка по красным панелям (самый частый случай).
+        double redR0 = frac(f, 2070, 60, 2290, 1000, 4, Vision::panelRed);
+        double gear0 = frac(f, 185, 945, 305, 1045, 2, Vision::panelRed);
+        double redLw0 = frac(f, 90, 330, 400, 900, 4, Vision::panelRed);
+        if (redR0 >= 0.25 && (gear0 >= 0.20 || redLw0 >= 0.15)) return Screen.LEVEL;
+        // Панели другого цвета: нужны яркие панели одного оттенка слева и справа плюс решётка поля (иначе яркий газон по
+        // краям карты сошёл бы за панели).
+        if (panelsLookLikeLevel(f) && parseBoard(f) != null) return Screen.LEVEL;
         double dimL = frac(f, 0, 120, 150, 900, 3, Vision::dark);
         // левый верх занимает наше плавающее окошко, поэтому берём полосу правее него
         double dimTop = frac(f, 700, 0, 2400, 40, 4, Vision::dark);
@@ -172,6 +223,8 @@ public final class Vision {
         double redLw = frac(f, 90, 330, 400, 900, 4, Vision::panelRed);
         if (redR >= 0.25 && (gear >= 0.20 || redLw >= 0.15)) return Screen.LEVEL;
         if (frac(f, 2180, 20, 2330, 110, 2, Vision::vividGreen) >= 0.12) return Screen.MAP;
+        // Последняя проверка: если на экране явно виден лист поля (решётка), это уровень, а не "неизвестное окно".
+        if (parseBoard(f) != null) return Screen.LEVEL;
         return Screen.UNKNOWN;
     }
 

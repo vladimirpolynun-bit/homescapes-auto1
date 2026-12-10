@@ -215,6 +215,32 @@ public class MoveSimTest {
         check("только бустером".equals(Knowledge.categoryOf("hazelnuts")), "орехи -> только бустером");
         check("ломается совпадениями рядом".equals(Knowledge.categoryOf("boxes")), "коробки -> совпадениями рядом");
         check(Knowledge.categoryOf("несуществующий элемент") == null, "неизвестный элемент -> null");
+        // Каскад: ход, после которого сверху падают две одинаковые фишки и сходится ещё одна тройка, лучше такого же без каскада.
+        {
+            int[][] a = {
+                    {0, 1, 2, 3, 4},
+                    {1, 2, 3, 4, 0},
+                    {2, 3, 4, 0, 1},
+                    {3, 4, 0, 1, 2},
+                    {4, 0, 1, 2, 3}};
+            // верхний левый угол: тройка из 1 после обмена, над ней фишки 2,2 падают в ряд к такой же 2
+            int[][] withC = {
+                    {2, 2, 4, 3, 4},
+                    {3, 1, 0, 4, 0},
+                    {1, 0, 1, 0, 1},
+                    {2, 3, 1, 3, 2},
+                    {4, 0, 2, 1, 3}};
+            java.util.List<MoveFinder.Move> r1 = MoveFinder.rank(withC, new java.util.Random(1));
+            check(!r1.isEmpty(), "доска с каскадом: ходы найдены");
+            double casc = MoveFinder.cascadeBonus(new int[][]{
+                    {2, 0, 4}, {3, 3, 3}, {2, 1, 0}, {2, 4, 1}}, new boolean[][]{
+                    {false, false, false}, {true, true, true}, {false, false, false}, {false, false, false}});
+            check(casc > 0, "каскад после падения фишек замечается (бонус " + casc + ")");
+            double none = MoveFinder.cascadeBonus(new int[][]{
+                    {2, 0, 4}, {3, 3, 3}, {2, 1, 0}, {1, 4, 1}}, new boolean[][]{
+                    {false, false, false}, {true, true, true}, {false, false, false}, {false, false, false}});
+            check(none == 0, "без каскада бонус 0");
+        }
         String[] must = {"Compasses","Carpet","Cat Houses","Generator","Chains","Ice","Boxes","Portals","Vase","Parrot","Donuts","Walls","Cookies","Window Blinds","Apples","Cat Treat","Cherries","Gravitation","Suds","Rich Suds","Oil","Statues","Surprise Box","Hazelnuts","Donut Maker","Carpet Roll","Tiles","Ribbon","Ring","Oil Pitcher","Plasma Globe","Gramophone","Notes","Cobwebs","Puzzles","Cookie Stack","Toaster","Corn","Yarn","Phone","Magic Hats","Water Buckets","Pencils","Vacuum","Jam Jars","Refrigerators","Ivy","Steam","Brooches","Light Bulbs","Bear-in-a-Box","Cooking Pots","Suitcase","Blanket","Lemonade","Jelly Package","Balloon","Soap","Feather","Chest with Keys","Tube of Paint","Rock Carvings","Tape Measure","Pool Table","Stained Glass","Timer","Origami","Colored boxes","Filing Cabinets","Lanterns","Cake","Brick wall","Cheese","Camera","Watches","Keys","Bookshelves","Explosive Barrel","Cupcake","Arcade Machine","Ducky","Chess Piece","Foam","Plasma Ball","Sugar Border","Lava Lamp","Bottle with paint","Pi\u00f1ata","Capsule","Jester","Color Lock","Goblet","Ice Bomb","Alarm Clock","Wall"};
         for (String nm : must) check(Knowledge.categoryOf(nm) != null, "в базе есть: " + nm);
         check(Knowledge.tacticFor("Gramophone") != null && Knowledge.tacticFor("Ribbons") != null && Knowledge.tacticFor("Donuts") != null, "тактика для граммофона, лент и пончиков есть");

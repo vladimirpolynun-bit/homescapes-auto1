@@ -173,7 +173,74 @@ public final class MoveFinder {
         }
         if (count == 0 && !(special1 || special2)) return 0;
         // Очищенные клетки + бонус за форму + бонус за соседние препятствия (цели уровня).
-        return s + 10.0 * count + bonus + Knowledge.W_ADJ_OBSTACLE * adjCount;
+        return s + 10.0 * count + bonus + Knowledge.W_ADJ_OBSTACLE * adjCount + cascadeBonus(g, cleared);
+    }
+
+    private static final int HOLE = -9;
+    /** Вес бонуса за каскад (для опытов; 0 отключает). */
+    public static volatile double cascadeWeight = 25.0;
+
+    /**
+     * Что получится само после хода: убранные клетки освобождают место, фишки сверху падают, и если при этом сходятся
+     * новые тройки, это бесплатный каскад. Новые фишки сверху неизвестны, поэтому считаем только то, что уже лежит на поле.
+     * Препятствия и пустые клетки не двигаются и делят столбец на отрезки.
+     */
+    public static double cascadeBonus(int[][] g, boolean[][] cleared) {
+        int R = g.length, C = g[0].length;
+        int[][] h = new int[R][C];
+        for (int r = 0; r < R; r++) {
+            for (int c = 0; c < C; c++) h[r][c] = cleared[r][c] ? HOLE : g[r][c];
+        }
+        double total = 0, weight = 1.0;
+        for (int wave = 0; wave < 3; wave++) {
+            gravity(h);
+            boolean[][] m = new boolean[R][C];
+            int n = 0;
+            for (int r = 0; r < R; r++) {
+                for (int c = 0; c < C; c++) {
+                    int t = h[r][c];
+                    if (t < 0) continue;
+                    int x = c;
+                    while (x + 1 < C && h[r][x + 1] == t) x++;
+                    if (x - c + 1 >= 3) for (int k = c; k <= x; k++) if (!m[r][k]) { m[r][k] = true; n++; }
+                    int y = r;
+                    while (y + 1 < R && h[y + 1][c] == t) y++;
+                    if (y - r + 1 >= 3) for (int k = r; k <= y; k++) if (!m[k][c]) { m[k][c] = true; n++; }
+                }
+            }
+            if (n == 0) break;
+            total += weight * cascadeWeight * n;
+            weight *= 0.7;
+            for (int r = 0; r < R; r++) for (int c = 0; c < C; c++) if (m[r][c]) h[r][c] = HOLE;
+        }
+        return total;
+    }
+
+    private static boolean movable(int t) {
+        return t >= 0 || t == Board.SPECIAL || t == Board.NUT;
+    }
+
+    private static void gravity(int[][] h) {
+        int R = h.length, C = h[0].length;
+        for (int c = 0; c < C; c++) {
+            int r = R - 1;
+            while (r >= 0) {
+                if (!movable(h[r][c]) && h[r][c] != HOLE) { r--; continue; }
+                // отрезок столбца без неподвижных клеток: от r вверх
+                int top = r;
+                while (top - 1 >= 0 && (movable(h[top - 1][c]) || h[top - 1][c] == HOLE)) top--;
+                int w = r;
+                for (int k = r; k >= top; k--) {
+                    if (movable(h[k][c])) {
+                        int v = h[k][c];
+                        h[k][c] = HOLE;
+                        h[w][c] = v;
+                        w--;
+                    }
+                }
+                r = top - 1;
+            }
+        }
     }
 
     /** Препятствие, которое ломается совпадением рядом. */

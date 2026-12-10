@@ -753,6 +753,44 @@ public class BrainTest {
             }
             check(wrongTaps == 0, "подарок кота в начале уровня: золото/пустой слот не принимаются за конец (ложных тапов " + wrongTaps + ")");
         }
+        // Цвет панелей зависит от комнаты: перекрашиваем красное в зелёное/синее/фиолетовое - всё равно уровень.
+        {
+            String[] lvNames = {"14132.jpg", "14509.jpg", "14550.jpg", "14713.jpg"};
+            int[] shifts = {120, 200, 280};
+            for (String n : lvNames) {
+                BufferedImage src = ImageIO.read(new File(dir + "/" + n));
+                for (int sh : shifts) {
+                    BufferedImage bi = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                    for (int y = 0; y < src.getHeight(); y++) {
+                        for (int x = 0; x < src.getWidth(); x++) {
+                            int c = src.getRGB(x, y);
+                            float[] hsb = Color.RGBtoHSB((c >> 16) & 255, (c >> 8) & 255, c & 255, null);
+                            float hue = hsb[0] * 360f;
+                            if ((hue < 25 || hue > 335) && hsb[1] > 0.4f) {
+                                hue = (hue + sh) % 360f;
+                                c = Color.HSBtoRGB(hue / 360f, hsb[1], hsb[2]);
+                            }
+                            bi.setRGB(x, y, c);
+                        }
+                    }
+                    int[] px = new int[bi.getWidth() * bi.getHeight()];
+                    bi.getRGB(0, 0, bi.getWidth(), bi.getHeight(), px, 0, bi.getWidth());
+                    Frame fr = new Frame(px, bi.getWidth(), bi.getHeight());
+                    check(Vision.classify(fr) == Vision.Screen.LEVEL, n + ": панели другого цвета (сдвиг " + sh + "°) - всё равно уровень, а не окно: " + Vision.classify(fr));
+                }
+                // затемнённый уровень (окно поверх) - это окно, а не уровень
+                BufferedImage dim = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g2 = dim.createGraphics();
+                g2.drawImage(src, 0, 0, null);
+                g2.setColor(new Color(0, 0, 0, 160));
+                g2.fillRect(0, 0, dim.getWidth(), dim.getHeight());
+                g2.dispose();
+                int[] px = new int[dim.getWidth() * dim.getHeight()];
+                dim.getRGB(0, 0, dim.getWidth(), dim.getHeight(), px, 0, dim.getWidth());
+                Vision.Screen ds = Vision.classify(new Frame(px, dim.getWidth(), dim.getHeight()));
+                check(ds != Vision.Screen.LEVEL, n + ": затемнённый кадр не считается уровнем: " + ds);
+            }
+        }
         System.out.println(failures == 0 ? "ALL BRAIN CHECKS PASSED" : (failures + " FAILURES"));
         System.exit(failures == 0 ? 0 : 1);
     }
