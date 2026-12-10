@@ -568,6 +568,7 @@ public class BrainTest {
             check(Vision.coinsInMoves(coin), "монеты на месте ходов распознаны (" + Vision.metrics(coin) + ")");
             check(Vision.classify(coin) == Vision.Screen.LEVEL, "кадр с монетами всё ещё уровень");
             Brain cb = new Brain(7);
+            cb.forceMovesThisLevelForTest(5);
             for (int i = 0; i < 4; i++) cb.next(base); // сыграли пару ходов
             int movesBefore = cb.moves();
             boolean tapped = false, moved = false;
@@ -597,6 +598,7 @@ public class BrainTest {
             Frame scene = new Frame(px, w, h);
             check(Vision.classify(scene) == Vision.Screen.UNKNOWN && Vision.fullScene(scene), "полноэкранная сцена распознана как сцена");
             Brain sb = new Brain(11);
+            sb.forceMovesThisLevelForTest(5);
             for (int i = 0; i < 4; i++) sb.next(load(dir + "/14132.jpg"));
             int tapsOk = 0;
             for (int i = 0; i < 5; i++) {
@@ -624,6 +626,7 @@ public class BrainTest {
                     for (int x = 600; x < bi.getWidth(); x++) px2[y * bi.getWidth() + x] = 0xFF405070;
                 Frame animating = new Frame(px2, bi.getWidth(), bi.getHeight());
                 Brain eb = new Brain(21);
+            eb.forceMovesThisLevelForTest(5);
                 int tapped = 0;
                 for (int i = 0; i < 6; i++) {
                     Brain.Action a = eb.next(animating);
@@ -647,6 +650,7 @@ public class BrainTest {
             Frame gone = new Frame(px, bi.getWidth(), bi.getHeight());
             check(Vision.countGone(gone) && Vision.classify(gone) == Vision.Screen.LEVEL, "пустой слот ходов распознан на экране уровня");
             Brain gb2 = new Brain(31);
+            gb2.forceMovesThisLevelForTest(5);
             int taps = 0, mv = 0;
             for (int i = 0; i < 8; i++) {
                 Brain.Action a = gb2.next(gone);
@@ -718,6 +722,36 @@ public class BrainTest {
                 if (a.kind == Brain.Kind.TAP) acted++;
             }
             check(sc == Vision.Screen.POPUP_OTHER && acted == 3, "неизвестное тёмное окно (" + sc + "): тап с первого кадра, " + acted + " из 3");
+        }
+        // Подарок от кота в начале уровня (дискошар и бомба, пара секунд анимации): ни золото, ни исчезнувшие цифры,
+        // ни сцена не должны считаться концом уровня, пока не сделано 3 хода.
+        {
+            BufferedImage baseImg = ImageIO.read(new File(dir + "/14550.jpg"));
+            BufferedImage gold = new BufferedImage(baseImg.getWidth(), baseImg.getHeight(), BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = gold.createGraphics();
+            g2.drawImage(baseImg, 0, 0, null);
+            g2.setColor(new Color(255, 200, 40));
+            g2.fillOval(130, 765, 130, 110);      // золотая звезда/монета в слоте ходов
+            g2.dispose();
+            int[] px = new int[gold.getWidth() * gold.getHeight()];
+            gold.getRGB(0, 0, gold.getWidth(), gold.getHeight(), px, 0, gold.getWidth());
+            Frame goldF = new Frame(px, gold.getWidth(), gold.getHeight());
+            BufferedImage empty = new BufferedImage(baseImg.getWidth(), baseImg.getHeight(), BufferedImage.TYPE_INT_ARGB);
+            g2 = empty.createGraphics();
+            g2.drawImage(baseImg, 0, 0, null);
+            g2.setColor(new Color(190, 50, 50));
+            g2.fillRect(105, 755, 300, 160);
+            g2.dispose();
+            int[] px2 = new int[empty.getWidth() * empty.getHeight()];
+            empty.getRGB(0, 0, empty.getWidth(), empty.getHeight(), px2, 0, empty.getWidth());
+            Frame emptyF = new Frame(px2, empty.getWidth(), empty.getHeight());
+            Brain gift = new Brain(61);
+            int wrongTaps = 0;
+            for (int i = 0; i < 10; i++) {
+                Frame fr = (i % 2 == 0) ? goldF : emptyF;
+                if (gift.next(fr).note.contains("finish")) wrongTaps++;
+            }
+            check(wrongTaps == 0, "подарок кота в начале уровня: золото/пустой слот не принимаются за конец (ложных тапов " + wrongTaps + ")");
         }
         System.out.println(failures == 0 ? "ALL BRAIN CHECKS PASSED" : (failures + " FAILURES"));
         System.exit(failures == 0 ? 0 : 1);

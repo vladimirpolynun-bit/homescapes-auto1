@@ -89,6 +89,8 @@ public final class Brain {
     // общая статистика
     private int moves;
     private int movesThisLevel;
+    /** Сколько настоящих ходов сделано на этом уровне; не обнуляется финалом, только новым уровнем. Финал возможен после 3 ходов. */
+    private int playedThisLevel;
     private int levels;
     private int failedMoves;
 
@@ -118,7 +120,7 @@ public final class Brain {
 
     public int moves() { return moves; }
     /** Только для тестов. */
-    public void forceMovesThisLevelForTest(int n) { movesThisLevel = n; }
+    public void forceMovesThisLevelForTest(int n) { movesThisLevel = n; playedThisLevel = n; }
     public int levels() { return levels; }
     public int failedMoves() { return failedMoves; }
     public String status() { return status; }
@@ -143,7 +145,7 @@ public final class Brain {
             prevSlot = slot;
             // В начале уровня число ходов тоже "крутится" (набегает), это не финал. Финал возможен только после
             // нескольких настоящих ходов на этом уровне.
-            if (movesThisLevel < 3) {
+            if (playedThisLevel < 3) {
                 slotChangeStreak = 0;
             } else {
                 slotChangeStreak = changed ? slotChangeStreak + 1 : 0;
@@ -156,6 +158,7 @@ public final class Brain {
         }
         boolean finale = frameNo <= finaleUntil;
         boolean coinsNow = s != Vision.Screen.MAP && s != Vision.Screen.POPUP_LEVEL && s != Vision.Screen.POPUP_PUZZLE
+                && (playedThisLevel >= 3 || finishing)
                 && (Vision.coinsInMoves(f) || goneFrames >= 2 || finale);
         if (coinsNow) {
             if (!finishing) {
@@ -183,7 +186,7 @@ public final class Brain {
         }
         sinceLevel++;
         // После уровня выходит сцена с Остином (наряд зависит от сложности): интерфейса игры нет. Быстро тапаем в центр.
-        if (s == Vision.Screen.UNKNOWN && inLevel && sinceLevel <= 60 && Vision.fullScene(f)) {
+        if (s == Vision.Screen.UNKNOWN && inLevel && sinceLevel <= 60 && playedThisLevel >= 3 && Vision.fullScene(f)) {
             status = "Сцена после уровня: пропускаю";
             if (movesThisLevel >= 1) {
                 levels++;
@@ -206,6 +209,10 @@ public final class Brain {
             case POPUP_LEVEL:
                 unknownFrames = 0;
                 status = "Запускаю уровень";
+                playedThisLevel = 0;
+                movesThisLevel = 0;
+                finishing = false;
+                finaleUntil = -1;
                 return Action.tap(f.x(1200), f.y(945), 900, "play level");
             case MAP:
                 unknownFrames = 0;
@@ -227,6 +234,7 @@ public final class Brain {
             inLevel = false;
             if (movesThisLevel >= 3) levels++;
             movesThisLevel = 0;
+            playedThisLevel = 0;
             lastGrid = null;
             pending = null;
             beforeGrid = null;
@@ -361,6 +369,7 @@ public final class Brain {
             }
             moves++;
             movesThisLevel++;
+            playedThisLevel++;
             fails = 0;
             if (memOk(cur, m)) {
                 cellFails[m.r1][m.c1] = 0;
