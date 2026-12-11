@@ -282,6 +282,8 @@ public class BotService extends AccessibilityService {
                         return true;
                     case MotionEvent.ACTION_UP:
                         if (!moved && tapToggles) {
+                            // касание, пришедшее сразу после жеста бота, - это самонажатие: не останавливаемся
+                            if (running && android.os.SystemClock.uptimeMillis() - lastGestureAt < 700) return true;
                             if (running) stopBot();
                             else startBot();
                         }
@@ -416,8 +418,26 @@ public class BotService extends AccessibilityService {
         return out[0];
     }
 
+    private volatile long lastGestureAt;
+
+    /** Попадает ли точка в наше окошко: тап туда нажал бы нашу же кнопку ■ и остановил бота. */
+    private boolean underOverlay(int x, int y) {
+        View ov = overlay;
+        WindowManager.LayoutParams lp = overlayLp;
+        if (ov == null || lp == null) return false;
+        int w = ov.getWidth(), h = ov.getHeight();
+        if (w <= 0 || h <= 0) return false;
+        int m = 12;
+        return x >= lp.x - m && x <= lp.x + w + m && y >= lp.y - m && y <= lp.y + h + m;
+    }
+
     private void perform(Brain.Action a) throws InterruptedException {
         if (a.kind == Brain.Kind.WAIT) return;
+        if (underOverlay(a.x1, a.y1) || (a.kind != Brain.Kind.TAP && underOverlay(a.x2, a.y2))) {
+            Thread.sleep(150);
+            return;
+        }
+        lastGestureAt = android.os.SystemClock.uptimeMillis();
         GestureDescription.Builder gb = new GestureDescription.Builder();
         long total;
         if (a.kind == Brain.Kind.TAP) {
@@ -447,6 +467,7 @@ public class BotService extends AccessibilityService {
             }
         }, null);
         if (ok) done.await(total + 1500, TimeUnit.MILLISECONDS);
+        lastGestureAt = android.os.SystemClock.uptimeMillis();
     }
 
     private static Path point(int x, int y) {

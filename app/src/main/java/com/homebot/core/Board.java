@@ -91,6 +91,27 @@ public final class Board {
         return true;
     }
 
+    /** Как gravityOk(), но клетки из ignore (постоянные "дыры" под фишками) не считаются. */
+    public boolean gravityOk(boolean[][] ignore) {
+        for (int c = 0; c < cols; c++) {
+            for (int r = 0; r < rows - 1; r++) {
+                if (canSwap(g[r][c]) && g[r + 1][c] == EMPTY && !(ignore != null && ignore[r][c])) return false;
+            }
+        }
+        return true;
+    }
+
+    /** Клетки с фишкой над пустой клеткой. */
+    public boolean[][] gravityViolations() {
+        boolean[][] v = new boolean[rows][cols];
+        for (int c = 0; c < cols; c++) {
+            for (int r = 0; r < rows - 1; r++) {
+                if (canSwap(g[r][c]) && g[r + 1][c] == EMPTY) v[r][c] = true;
+            }
+        }
+        return v;
+    }
+
     public int countSwappable() {
         int n = 0;
         for (int r = 0; r < rows; r++) {

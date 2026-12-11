@@ -72,6 +72,9 @@ public class BrainTest {
         boolean allowTap = true;   // два тапа подряд игрой не принимаются, если false
         boolean shake = false;     // отказ в обмене сопровождается покачиванием (меняются 3-5 соседних клеток на пару кадров)
         double simMs = 0;
+        boolean onlyHint = false;  // игра принимает только ход, который сама подсвечивает
+        int idleFrames = 0;
+        int[] hintPair = null;
 
         SimEnv(int minSwipeMs, boolean allowSwipe) {
             this.minSwipeMs = minSwipeMs;
@@ -117,6 +120,19 @@ public class BrainTest {
                     }
                 }
                 drawBoard(g, b);
+                if (onlyHint) {
+                    if (queue.size() <= 1) idleFrames++; else idleFrames = 0;
+                    if (idleFrames >= 3 && queue.size() <= 1) {
+                        if (hintPair == null) hintPair = findHint();
+                        if (hintPair != null && idleFrames % 2 == 0) {
+                            for (int k = 0; k < 2; k++) {
+                                int cx = (int) (X0 + (hintPair[2 * k + 1] + 0.5) * P), cy = (int) (Y0 + (hintPair[2 * k] + 0.5) * P);
+                                g.setColor(new Color(255, 255, 255, 230));
+                                g.fillOval(cx - 40, cy - 40, 80, 80);
+                            }
+                        }
+                    }
+                }
             } else if (mode == Mode.MAP) {
                 g.setColor(new Color(100, 160, 60));
                 g.fillRect(0, 0, 2400, 1080);
@@ -226,8 +242,41 @@ public class BrainTest {
             }
         }
 
+        int[] findHint() {
+            for (int r = 0; r < R; r++) {
+                for (int c = 0; c < C; c++) {
+                    int[][] d = new int[][]{{r, c + 1}, {r + 1, c}};
+                    for (int[] q : d) {
+                        if (q[0] >= R || q[1] >= C) continue;
+                        int ta = board[r][c], tb = board[q[0]][q[1]];
+                        if (ta < 0 || tb < 0 || ta == tb) continue;
+                        int[][] w = copy(board);
+                        w[r][c] = tb;
+                        w[q[0]][q[1]] = ta;
+                        if (MoveSimTest.resolve(w, new Random(1))) return new int[]{r, c, q[0], q[1]};
+                    }
+                }
+            }
+            return null;
+        }
+
         void trySwap(int[] a, int[] b) {
             if (a == null || b == null) return;
+            if (onlyHint) {
+                if (hintPair == null) hintPair = findHint();
+                boolean match = hintPair != null
+                        && ((a[0] == hintPair[0] && a[1] == hintPair[1] && b[0] == hintPair[2] && b[1] == hintPair[3])
+                        || (b[0] == hintPair[0] && b[1] == hintPair[1] && a[0] == hintPair[2] && a[1] == hintPair[3]));
+                if (!match) {
+                    int[][] cur2 = copy(board);
+                    queue.clear();
+                    queue.add(board);
+                    frozenRejects++;
+                    return;
+                }
+                hintPair = null;
+                idleFrames = 0;
+            }
             if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) != 1) return;
             int ta = board[a[0]][a[1]], tb = board[b[0]][b[1]];
             if (frozen[a[0]][a[1]] || frozen[b[0]][b[1]]) {
@@ -518,6 +567,10 @@ public class BrainTest {
         check(fz3.frozenRejects <= 40, "качание поля не вызывает бесконечных повторов: отказов " + fz3.frozenRejects);
         SimEnv jg = new SimEnv(0, true);
         jg.jiggle = true;
+        SimEnv oh = new SimEnv(0, true);
+        oh.onlyHint = true;
+        runCycle("игра принимает только свой ход-подсказку", oh, 2, 20000);
+        check(fzBrain[0].hintsUsed() > 10, "ходы по подсказке игры использованы: " + fzBrain[0].hintsUsed());
         runCycle("подсказки игры дёргают фишки (шум в кадрах)", jg, 6, 9000);
 
         // Регрессия: уровень с травой (ковёр) и порталами; размер сетки между кадрами меняется - не должно быть исключений.

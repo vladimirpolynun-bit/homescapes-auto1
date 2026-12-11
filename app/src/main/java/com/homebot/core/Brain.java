@@ -80,8 +80,9 @@ public final class Brain {
     private int pendWait;
     private int idleWait;
     private int calmStreak;
-    private int idleCap = 6;
-    private int pendCap = 8;
+    private int idleCap = 4;
+    private int pendCap = 5;
+    private static final int IDLE_CAP0 = 4, PEND_CAP0 = 5;
     private int capHits;
     private int fails;
     private int mode;
@@ -115,6 +116,17 @@ public final class Brain {
     private long frameNo;
     private long finaleUntil = -1;
     private String lastPickKey = "";
+    /** Постоянные "дыры" под фишками (пустые плитки поля): их не считаем незаконченным падением. */
+    private boolean[][] permViol;
+    // Подсказка игры: если свои ходы не получаются, ищем фишки, которые игра сама подсвечивает (они шевелятся).
+    private int failStreak;
+    private boolean hintMode;
+    private int hintFrames;
+    private int[][][] hintPrev;
+    private double[][] hintEnergy;
+    private static final int HINT_MIN_FRAMES = 6, HINT_MAX_FRAMES = 40;
+    private int hintsUsed;
+    public int hintsUsed() { return hintsUsed; }
     private int repeatPicks;
 
 
@@ -215,8 +227,8 @@ public final class Brain {
                 status = "Запускаю уровень";
                 playedThisLevel = 0;
                 movesThisLevel = 0;
-                idleCap = 6;
-                pendCap = 8;
+                idleCap = IDLE_CAP0;
+                pendCap = PEND_CAP0;
                 capHits = 0;
                 finishing = false;
                 finaleUntil = -1;
@@ -254,6 +266,12 @@ public final class Brain {
             cellFails = null;
             lockUntil = null;
             blacklist.clear();
+            permViol = null;
+            failStreak = 0;
+            hintMode = false;
+            hintPrev = null;
+            hintEnergy = null;
+            hintBase = null;
         }
     }
 
@@ -329,7 +347,8 @@ public final class Brain {
         calmStreak = calm ? calmStreak + 1 : 0;
         // Поле стоит на месте, но "гравитация" не сходится (клетка с необычным видом распознана как пустая) - дальше ждать
         // бессмысленно: два спокойных кадра подряд достаточно.
-        boolean stable = calm && (b.gravityOk() || calmStreak >= 2);
+        boolean[][] ign = (permViol != null && permViol.length == cur.length && permViol[0].length == cur[0].length) ? permViol : null;
+        boolean stable = calm && (b.gravityOk(ign) || calmStreak >= 2);
 
         if (pending != null) {
             MoveFinder.Move m = pending;
@@ -348,6 +367,7 @@ public final class Brain {
                 // Ход не сработал: игра не двинула фишки (заморожены, в цепях, в паутине) или не приняла жест.
                 blacklist.add(m.key());
                 failedMoves++;
+                failStreak++;
                 boolean fresh = true;
                 if (memOk(cur, m)) {
                     fresh = cellFails[m.r1][m.c1] == 0 && cellFails[m.r2][m.c2] == 0;
@@ -370,6 +390,7 @@ public final class Brain {
                 pendWait = 0;
                 lastGrid = null;
                 idleWait = 0;
+                if (failStreak >= 4) startHint(cur);
                 return Action.wait(0, "move failed");
             }
             if (!stable && pendWait < pendCap) {
@@ -381,6 +402,7 @@ public final class Brain {
             movesThisLevel++;
             playedThisLevel++;
             fails = 0;
+            failStreak = 0;
             if (memOk(cur, m)) {
                 cellFails[m.r1][m.c1] = 0;
                 cellFails[m.r2][m.c2] = 0;
@@ -391,6 +413,8 @@ public final class Brain {
             pendWait = 0;
         }
 
+        if (hintMode) return hintStep(f, b);
+
         if (!stable && idleWait < idleCap) {
             idleWait++;
             if (idleWait == idleCap) {
@@ -398,13 +422,14 @@ public final class Brain {
                 capHits++;
                 if (capHits >= 2) {
                     idleCap = 2;
-                    pendCap = 3;
+                    pendCap = 2;
                 }
             }
             status = "Уровень: жду стабилизации";
             return Action.wait(0, "wait stable");
         }
         idleWait = 0;
+        permViol = b.gravityViolations();
 
         // Чёрный список ходов относится к конкретному положению поля.
         if (blacklistBase == null || Board.diff(blacklistBase, cur) > NOISE) {
@@ -436,9 +461,9 @@ public final class Brain {
         }
         if (pick == null) {
             noMoves++;
-            if (noMoves >= 6) {
-                blacklist.clear();
-                noMoves = 0;
+            if (noMoves >= 2) {
+                startHint(cur);
+                return Action.wait(0, "no moves: hint");
             }
             status = "Уровень: нет ходов, жду";
             return Action.wait(800, "no moves");
@@ -474,12 +499,138 @@ public final class Brain {
         pendWait = 0;
         lastGrid = null;
 
+        status = "Играю | ходов " + moves + " | уровней " + levels;
+        return gesture(b, pick, "move " + pick);
+    }
+
+    private Action gesture(Board b, MoveFinder.Move pick, String note) {
         int x1 = (int) Math.round(b.cx(pick.c1)), y1 = (int) Math.round(b.cy(pick.r1));
         int x2 = (int) Math.round(b.cx(pick.c2)), y2 = (int) Math.round(b.cy(pick.r2));
-        status = "Играю | ходов " + moves + " | уровней " + levels;
-        String note = "move " + pick;
         if (mode == 0) return Action.swipe(x1, y1, x2, y2, 130, 0, note);
         if (mode == 1) return Action.swipe(x1, y1, x2, y2, 380, 0, note);
         return Action.tapTap(x1, y1, x2, y2, 0, note);
+    }
+
+    // ------------------------------------------------------------------ подсказка игры
+
+    private int[][] hintBase;
+
+    private void startHint(int[][] cur) {
+        hintMode = true;
+        hintFrames = 0;
+        hintPrev = null;
+        hintEnergy = null;
+        hintBase = Board.copyOf(cur);
+        pending = null;
+        pendWait = 0;
+        idleWait = 0;
+    }
+
+    private void endHint() {
+        hintMode = false;
+        hintPrev = null;
+        hintEnergy = null;
+        hintBase = null;
+        failStreak = 0;
+        noMoves = 0;
+        fails = 0;
+        blacklist.clear();
+        blacklistBase = null;
+        cellFails = null;
+        lockUntil = null;
+        lastPickKey = "";
+        repeatPicks = 0;
+        lastGrid = null;
+    }
+
+    /** По 16 точек в каждой клетке: по ним видно, шевелится ли фишка (игра подсвечивает подсказку). */
+    private static int[][][] sampleCells(Frame f, Board b) {
+        int[][][] sig = new int[b.rows][b.cols][16];
+        double[] off = {-0.3, -0.1, 0.1, 0.3};
+        for (int r = 0; r < b.rows; r++) {
+            for (int c = 0; c < b.cols; c++) {
+                int k = 0;
+                for (double oy : off) {
+                    for (double ox : off) {
+                        int x = (int) Math.round(b.cx(c) + ox * b.pitch), y = (int) Math.round(b.cy(r) + oy * b.pitch);
+                        x = Math.max(0, Math.min(f.w - 1, x));
+                        y = Math.max(0, Math.min(f.h - 1, y));
+                        sig[r][c][k++] = f.px[y * f.w + x] & 0xFFFFFF;
+                    }
+                }
+            }
+        }
+        return sig;
+    }
+
+    private Action hintStep(Frame f, Board b) {
+        int[][] cur = b.g;
+        if (hintBase == null || hintBase.length != cur.length || hintBase[0].length != cur[0].length
+                || Board.diff(hintBase, cur) > NOISE + 2) {
+            endHint(); // поле изменилось само: подсказка не нужна
+            return Action.wait(0, "hint: board changed");
+        }
+        int[][][] sig = sampleCells(f, b);
+        if (hintPrev != null) {
+            if (hintEnergy == null) hintEnergy = new double[b.rows][b.cols];
+            for (int r = 0; r < b.rows; r++) {
+                for (int c = 0; c < b.cols; c++) {
+                    double e = 0;
+                    for (int k = 0; k < 16; k++) {
+                        int p = hintPrev[r][c][k], q = sig[r][c][k];
+                        int d = Math.max(Math.abs(((p >> 16) & 255) - ((q >> 16) & 255)),
+                                Math.max(Math.abs(((p >> 8) & 255) - ((q >> 8) & 255)), Math.abs((p & 255) - (q & 255))));
+                        if (d >= 24) e += d;
+                    }
+                    hintEnergy[r][c] += e;
+                }
+            }
+        }
+        hintPrev = sig;
+        hintFrames++;
+        status = "Подсказка игры: ищу ход (" + hintFrames + ")";
+        if (hintEnergy != null && hintFrames >= HINT_MIN_FRAMES) {
+            double sum = 0;
+            int n = 0;
+            for (int r = 0; r < b.rows; r++) {
+                for (int c = 0; c < b.cols; c++) {
+                    if (Board.canSwap(cur[r][c])) {
+                        sum += hintEnergy[r][c];
+                        n++;
+                    }
+                }
+            }
+            double mean = n > 0 ? sum / n : 0;
+            MoveFinder.Move best = null;
+            double bestScore = 0;
+            for (MoveFinder.Move m : MoveFinder.allSwaps(cur, null)) {
+                double sc = Math.min(hintEnergy[m.r1][m.c1], hintEnergy[m.r2][m.c2]);
+                if (sc > bestScore) {
+                    bestScore = sc;
+                    best = m;
+                }
+            }
+            if (best != null && bestScore >= 500 && bestScore >= 3 * mean) {
+                hintsUsed++;
+                MoveFinder.Move pick = best;
+                hintMode = false;
+                hintPrev = null;
+                hintEnergy = null;
+                hintBase = null;
+                failStreak = 0;
+                pending = pick;
+                beforeGrid = Board.copyOf(cur);
+                unchanged = 0;
+                pendWait = 0;
+                lastGrid = null;
+                status = "Ход по подсказке игры";
+                return gesture(b, pick, "hint move " + pick);
+            }
+        }
+        if (hintFrames >= HINT_MAX_FRAMES) {
+            endHint(); // подсказки нет: забываем отказы и пробуем всё заново
+            return Action.wait(0, "hint: none");
+        }
+        return Action.wait(0, "hint: watching");
     }
 }

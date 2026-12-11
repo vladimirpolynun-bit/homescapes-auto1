@@ -63,11 +63,13 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         dens = getResources().getDisplayMetrics().density;
+        getWindow().setStatusBarColor(INK);
+        getWindow().setNavigationBarColor(Color.rgb(38, 8, 34));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setPadding(dp(22), dp(40), dp(22), dp(28));
+        root.setPadding(dp(20), dp(28), dp(20), dp(24));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{INK, Color.rgb(38, 8, 34)});
         root.setBackground(bg);
@@ -79,7 +81,7 @@ public class MainActivity extends Activity {
         logo.setTextColor(PINK);
         logo.setShadowLayer(18f, 0f, 0f, PINK);
         logo.setGravity(Gravity.CENTER);
-        logo.setBackground(shape(INK, 36, PINK, 2.5f));
+        logo.setBackground(shape(INK, 30, PINK, 2.5f));
         logoView = logo;
         ObjectAnimator lx = ObjectAnimator.ofFloat(logo, "scaleX", 1f, 1.1f);
         ObjectAnimator ly = ObjectAnimator.ofFloat(logo, "scaleY", 1f, 1.1f);
@@ -89,11 +91,11 @@ public class MainActivity extends Activity {
             an.setRepeatMode(ValueAnimator.REVERSE);
             an.start();
         }
-        root.addView(logo, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        root.addView(logo, new LinearLayout.LayoutParams(dp(60), dp(60)));
 
         TextView title = new TextView(this);
         title.setText("Homescapes Авто");
-        title.setTextSize(26);
+        title.setTextSize(24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(TEXT);
         title.setShadowLayer(16f, 0f, 0f, PINK);
@@ -115,24 +117,27 @@ public class MainActivity extends Activity {
         root.addView(state, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 14));
 
         banner = new TextView(this);
-        banner.setTextSize(18);
+        banner.setTextSize(16);
         banner.setTypeface(Typeface.DEFAULT_BOLD);
         banner.setTextColor(INK);
         banner.setGravity(Gravity.CENTER);
-        banner.setPadding(dp(22), dp(12), dp(22), dp(12));
+        banner.setPadding(dp(22), dp(8), dp(22), dp(8));
         banner.setBackground(shape(PINK, 26, Color.WHITE, 1.5f));
         banner.setAlpha(0f);
-        root.addView(banner, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 14));
+        root.addView(banner, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 10));
 
         root.addView(step("1", "Включите службу",
-                "Нажмите кнопку ниже, найдите «Homescapes Авто» в списке и включите. Нужно один раз."),
-                lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 22));
+                "Кнопка ниже, найдите «Homescapes Авто» и включите. Один раз."),
+                lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 16));
         root.addView(step("2", "Запустите",
-                "Откроется игра, а поверх неё появится неоново-розовая кнопка. Её можно перетащить за кнопку или за строку статуса."),
+                "Откроется игра, поверх неё появится розовая кнопка (её можно перетащить)."),
                 lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 10));
         root.addView(step("3", "Нажмите на кнопку",
-                "На карте нажмите ▶. Бот сам играет, пропускает анимации и головоломки. Ещё раз нажмите, чтобы остановить."),
+                "Нажмите ▶: бот сам играет. Нажмите ещё раз, чтобы остановить."),
                 lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 10));
+
+        View spacer = new View(this);
+        root.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
 
         Button enable = new Button(this);
         enable.setText("Включить службу");
@@ -149,7 +154,7 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             }
         });
-        root.addView(enable, lp(LinearLayout.LayoutParams.MATCH_PARENT, dp(54), 24));
+        root.addView(enable, lp(LinearLayout.LayoutParams.MATCH_PARENT, dp(52), 12));
 
         Button run = new Button(this);
         run.setText("Запустить");
@@ -165,7 +170,7 @@ public class MainActivity extends Activity {
                 launch();
             }
         });
-        root.addView(run, lp(LinearLayout.LayoutParams.MATCH_PARENT, dp(58), 12));
+        root.addView(run, lp(LinearLayout.LayoutParams.MATCH_PARENT, dp(56), 10));
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
@@ -189,7 +194,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(14), dp(14), dp(14));
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
         row.setBackground(shape(CARD, 18, PINK, 1.2f));
 
         TextView badge = new TextView(this);
