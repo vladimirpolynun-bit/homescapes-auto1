@@ -121,6 +121,7 @@ public final class Brain {
     private int[][] finGrid;
     private int finStatic;
     private int boardMiss;
+    private Board geom;
     private boolean slotChangedNow;
     private long suppressUntil = -1;
     private int falseFin;
@@ -279,6 +280,7 @@ public final class Brain {
                 capHits = 0;
                 suppressUntil = -1;
                 falseFin = 0;
+                geom = null;
                 finishing = false;
                 finaleUntil = -1;
                 return Action.tap(f.x(1200), f.y(945), 900, "play level");
@@ -385,6 +387,14 @@ public final class Brain {
 
     private Action onLevel(Frame f) {
         Board b = Vision.parseBoard(f);
+        // Почти весь уровень пройден: линий решётки почти нет, поле не находится или находится кусочком.
+        // Тогда читаем его по решётке, запомненной на этом уровне.
+        if (geom != null && (b == null || b.rows * b.cols < 0.6 * geom.rows * geom.cols)) {
+            Board hb = Vision.parseWith(f, geom);
+            if (hb != null) b = hb;
+        } else if (b != null) {
+            geom = b;
+        }
         if (b == null) {
             // Экран похож на уровень, а поля нет (конец уровня с панелями, окошко, нестандартная раскладка).
             // Нельзя висеть вечно: сначала чуть ждём, потом тапаем по очереди: зелёная кнопка, центр, низ экрана.

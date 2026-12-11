@@ -717,6 +717,32 @@ public class BrainTest {
             }
             check(taps >= 6 && mv == 0, "слот ходов пуст: бот тапает в центр, ходов не делает (тапов " + taps + ")");
         }
+        // Почти пройденный уровень: на поле осталась пара фишек, линий решётки нет. Бот должен продолжать играть.
+        {
+            Frame lv = load(dir + "/14132.jpg");
+            Board full = Vision.parseBoard(lv);
+            int[] px = lv.px.clone();
+            Frame cl = new Frame(px, lv.w, lv.h);
+            int fill = lv.px[(int) (full.cy(0) - full.pitch * 0.39) * lv.w + (int) (full.cx(0) - full.pitch * 0.39)];
+            int keepR = full.rows / 2, keepC = full.cols / 2;
+            for (int r = 0; r < full.rows; r++)
+                for (int c = 0; c < full.cols; c++) {
+                    if (r == keepR && (c == keepC || c == keepC + 1)) continue;
+                    for (int y = (int) (full.cy(r) - full.pitch / 2) - 4; y <= full.cy(r) + full.pitch / 2 + 4; y++)
+                        for (int x = (int) (full.cx(c) - full.pitch / 2) - 4; x <= full.cx(c) + full.pitch / 2 + 4; x++)
+                            if (x >= 0 && y >= 0 && x < cl.w && y < cl.h) px[y * cl.w + x] = fill;
+                }
+            Board plain = Vision.parseBoard(cl);
+            System.out.println("почти пустое поле: обычный разбор -> " + (plain == null ? "null" : plain.rows + "x" + plain.cols) + ", экран " + Vision.classify(cl));
+            Brain gb = new Brain(9);
+            for (int i = 0; i < 3; i++) gb.next(lv);
+            int noBoard = 0;
+            for (int i = 0; i < 20; i++) {
+                Brain.Action a = gb.next(cl);
+                if (a.note.startsWith("no board") || a.note.equals("board not found")) noBoard++;
+            }
+            check(noBoard == 0, "почти пустое поле читается по запомненной решётке, бот не ищет поле (пропусков " + noBoard + ")");
+        }
         // Экран похож на уровень, но поле не читается: бот не должен висеть вечно, а должен тапать.
         {
             Frame lv = load(dir + "/14132.jpg");

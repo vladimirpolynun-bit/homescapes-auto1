@@ -315,6 +315,24 @@ public final class Vision {
         return new Board(nr, nc, x0, y0, pitch, out);
     }
 
+    /**
+     * Читает поле по уже известной решётке (из прошлых кадров этого уровня). Нужна, когда на поле осталось мало клеток и
+     * по линиям решётку не найти: обычный разбор тогда возвращает null или крошечный кусок поля.
+     */
+    public static Board parseWith(Frame f, Board h) {
+        if (h == null || f.w <= 0) return null;
+        int[][] g = new int[h.rows][h.cols];
+        int live = 0;
+        for (int r = 0; r < h.rows; r++) {
+            for (int c = 0; c < h.cols; c++) {
+                g[r][c] = classifyCell(f, h.cx(c), h.cy(r), h.pitch);
+                if (g[r][c] != Board.BLOCK) live++;
+            }
+        }
+        if (live < 1) return null;
+        return new Board(h.rows, h.cols, h.x0, h.y0, h.pitch, g);
+    }
+
     private static boolean rowAllBlock(int[][] g, int r, int c0, int c1) {
         for (int c = c0; c <= c1; c++) if (g[r][c] != Board.BLOCK) return false;
         return true;
