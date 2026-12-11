@@ -120,6 +120,7 @@ public final class Brain {
     // а если экран всё ещё уровень, поле стоит на месте и ходы возможны - значит, мы ошиблись.
     private int[][] finGrid;
     private int finStatic;
+    private int boardMiss;
     private boolean slotChangedNow;
     private long suppressUntil = -1;
     private int falseFin;
@@ -385,9 +386,21 @@ public final class Brain {
     private Action onLevel(Frame f) {
         Board b = Vision.parseBoard(f);
         if (b == null) {
-            status = "Уровень: ищу поле";
-            return Action.wait(0, "board not found");
+            // Экран похож на уровень, а поля нет (конец уровня с панелями, окошко, нестандартная раскладка).
+            // Нельзя висеть вечно: сначала чуть ждём, потом тапаем по очереди: зелёная кнопка, центр, низ экрана.
+            boardMiss++;
+            if (boardMiss < 6) {
+                status = "Уровень: ищу поле";
+                return Action.wait(0, "board not found");
+            }
+            status = "Поле не найдено: пропускаю экран";
+            int[] btn = Vision.findGreenButton(f);
+            int k = boardMiss % 4;
+            if (btn != null && k != 3) return Action.tap(btn[0], btn[1], 150, "no board: green button");
+            if (k == 3) return Action.tap(f.x(1200), f.y(950), 150, "no board: bottom tap");
+            return Action.tap(f.x(1200), f.y(540), 150, "no board: center tap");
         }
+        boardMiss = 0;
         int[][] cur = b.g;
         // "Спокойное" поле: два соседних кадра почти одинаковы (допускаем шум от подсказок) и ничего не висит в воздухе.
         boolean calm = lastGrid != null && Board.diff(lastGrid, cur) <= NOISE;

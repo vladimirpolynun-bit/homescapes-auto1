@@ -169,6 +169,31 @@ public class MainActivity extends Activity {
         });
         root.addView(run, lp(LinearLayout.LayoutParams.MATCH_PARENT, dp(56), 10));
 
+        // оживляем: заголовок «дышит» свечением, кнопка «Запустить» пульсирует, фото плавает
+        final TextView ttl = title;
+        ValueAnimator glow = ValueAnimator.ofFloat(4f, 26f);
+        glow.setDuration(1300);
+        glow.setRepeatCount(ValueAnimator.INFINITE);
+        glow.setRepeatMode(ValueAnimator.REVERSE);
+        glow.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                ttl.setShadowLayer((Float) a.getAnimatedValue(), 0f, 0f, PINK);
+            }
+        });
+        glow.start();
+        ObjectAnimator rx = ObjectAnimator.ofFloat(run, "scaleX", 1f, 1.035f);
+        ObjectAnimator ry = ObjectAnimator.ofFloat(run, "scaleY", 1f, 1.06f);
+        ObjectAnimator ex = ObjectAnimator.ofFloat(enable, "alpha", 1f, 0.78f);
+        ObjectAnimator fl = ObjectAnimator.ofFloat(logoView, "translationY", -dp(4), dp(4));
+        ObjectAnimator tl = ObjectAnimator.ofFloat(logoView, "rotation", -1.2f, 1.2f);
+        for (ObjectAnimator an : new ObjectAnimator[]{rx, ry, ex, fl, tl}) {
+            an.setDuration(1500);
+            an.setRepeatCount(ValueAnimator.INFINITE);
+            an.setRepeatMode(ValueAnimator.REVERSE);
+            an.start();
+        }
+
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         sv.addView(root);

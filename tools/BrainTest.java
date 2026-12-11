@@ -717,6 +717,21 @@ public class BrainTest {
             }
             check(taps >= 6 && mv == 0, "слот ходов пуст: бот тапает в центр, ходов не делает (тапов " + taps + ")");
         }
+        // Экран похож на уровень, но поле не читается: бот не должен висеть вечно, а должен тапать.
+        {
+            Frame lv = load(dir + "/14132.jpg");
+            int[] px = lv.px.clone();
+            Frame nb = new Frame(px, lv.w, lv.h);
+            for (int y = nb.y(120); y < nb.y(1000); y++)
+                for (int x = nb.x(450); x < nb.x(2050); x++) px[y * nb.w + x] = 0xFF7A6A5A;
+            Brain nbb = new Brain(5);
+            int taps = 0;
+            for (int i = 0; i < 25; i++) {
+                Brain.Action a = nbb.next(nb);
+                if (a.kind == Brain.Kind.TAP) taps++;
+            }
+            check(taps >= 5, "экран без читаемого поля: бот тапает, а не висит (тапов " + taps + ", экран " + Vision.classify(nb) + ")");
+        }
         // Финал с запасом ходов: цифры счётчика бегут каждый кадр, самолётики летят. Бот должен тапать, а не искать ходы.
         {
             BufferedImage baseImg = ImageIO.read(new File(dir + "/14550.jpg"));
