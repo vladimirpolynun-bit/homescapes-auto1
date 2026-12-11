@@ -29,16 +29,16 @@ import java.util.Locale;
 public class MainActivity extends Activity {
 
     // неоново-розовый на чёрном
-    static final int PINK = Color.rgb(255, 46, 147);
-    static final int PINK_SOFT = Color.rgb(60, 14, 40);
-    static final int INK = Color.rgb(10, 7, 16);
-    static final int CARD = Color.rgb(22, 14, 30);
-    static final int TEXT = Color.rgb(255, 232, 244);
-    static final int MUTED = Color.rgb(176, 150, 170);
+    static final int PINK = Color.rgb(255, 255, 255);
+    static final int PINK_SOFT = Color.rgb(48, 48, 48);
+    static final int INK = Color.rgb(0, 0, 0);
+    static final int CARD = Color.rgb(16, 16, 16);
+    static final int TEXT = Color.rgb(255, 255, 255);
+    static final int MUTED = Color.rgb(165, 165, 165);
 
     private TextView state;
     private TextView banner;
-    private TextView logoView;
+    private View logoView;
     private float dens;
 
     private int dp(float v) {
@@ -64,34 +64,31 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         dens = getResources().getDisplayMetrics().density;
         getWindow().setStatusBarColor(INK);
-        getWindow().setNavigationBarColor(Color.rgb(38, 8, 34));
+        getWindow().setNavigationBarColor(Color.rgb(22, 22, 22));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setPadding(dp(20), dp(28), dp(20), dp(24));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{INK, Color.rgb(38, 8, 34)});
+                new int[]{INK, Color.rgb(22, 22, 22)});
         root.setBackground(bg);
 
-        // логотип
-        TextView logo = new TextView(this);
-        logo.setText("▶");
-        logo.setTextSize(30);
-        logo.setTextColor(PINK);
-        logo.setShadowLayer(18f, 0f, 0f, PINK);
-        logo.setGravity(Gravity.CENTER);
-        logo.setBackground(shape(INK, 30, PINK, 2.5f));
-        logoView = logo;
-        ObjectAnimator lx = ObjectAnimator.ofFloat(logo, "scaleX", 1f, 1.1f);
-        ObjectAnimator ly = ObjectAnimator.ofFloat(logo, "scaleY", 1f, 1.1f);
+        // фото сверху
+        android.widget.ImageView hero = new android.widget.ImageView(this);
+        hero.setImageResource(R.drawable.hero);
+        hero.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        hero.setBackground(shape(INK, 18, PINK, 1.5f));
+        logoView = hero;
+        ObjectAnimator lx = ObjectAnimator.ofFloat(hero, "scaleX", 1f, 1.03f);
+        ObjectAnimator ly = ObjectAnimator.ofFloat(hero, "scaleY", 1f, 1.03f);
         for (ObjectAnimator an : new ObjectAnimator[]{lx, ly}) {
-            an.setDuration(900);
+            an.setDuration(1800);
             an.setRepeatCount(ValueAnimator.INFINITE);
             an.setRepeatMode(ValueAnimator.REVERSE);
             an.start();
         }
-        root.addView(logo, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        root.addView(hero, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(200)));
 
         TextView title = new TextView(this);
         title.setText("Homescapes Авто");
@@ -246,7 +243,7 @@ public class MainActivity extends Activity {
 
     private void showBanner(String text, boolean ok) {
         banner.setText(text);
-        banner.setBackground(shape(ok ? PINK : Color.rgb(90, 20, 40), 26, Color.WHITE, 1.5f));
+        banner.setBackground(shape(ok ? PINK : Color.rgb(60, 60, 60), 26, Color.WHITE, 1.5f));
         banner.setTextColor(ok ? INK : TEXT);
         banner.setAlpha(0f);
         banner.setScaleX(0.3f);
@@ -267,9 +264,9 @@ public class MainActivity extends Activity {
         super.onResume();
         boolean on = BotService.instance != null;
         state.setText(on ? "●  Служба включена" : "●  Служба выключена");
-        state.setTextColor(on ? Color.rgb(80, 255, 190) : Color.rgb(255, 120, 140));
-        state.setShadowLayer(10f, 0f, 0f, on ? Color.rgb(80, 255, 190) : Color.rgb(255, 80, 110));
-        state.setBackground(shape(INK, 20, on ? Color.rgb(80, 255, 190) : Color.rgb(255, 80, 110), 1.5f));
+        state.setTextColor(on ? Color.rgb(255, 255, 255) : Color.rgb(170, 170, 170));
+        state.setShadowLayer(10f, 0f, 0f, on ? Color.rgb(255, 255, 255) : Color.rgb(120, 120, 120));
+        state.setBackground(shape(INK, 20, on ? Color.rgb(255, 255, 255) : Color.rgb(120, 120, 120), 1.5f));
     }
 
     private void launch() {

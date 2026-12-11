@@ -50,8 +50,8 @@ public class BotService extends AccessibilityService {
     private WindowManager.LayoutParams overlayLp;
     private ObjectAnimator pulseX, pulseY;
 
-    static final int PINK = Color.rgb(255, 46, 147);
-    static final int INK = Color.rgb(12, 8, 18);
+    static final int PINK = Color.rgb(255, 255, 255);
+    static final int INK = Color.rgb(0, 0, 0);
 
     private static final long MIN_SHOT_INTERVAL_MS = 345;
 
@@ -115,7 +115,7 @@ public class BotService extends AccessibilityService {
 
                 // белая «таблетка» со статусом
                 statusView = new TextView(BotService.this);
-                statusView.setTextColor(Color.rgb(255, 214, 236));
+                statusView.setTextColor(Color.rgb(255, 255, 255));
                 statusView.setShadowLayer(10f, 0f, 0f, PINK);
                 statusView.setTextSize(11);
                 statusView.setText("✔ Успешный запуск");
@@ -123,7 +123,7 @@ public class BotService extends AccessibilityService {
                 statusView.setMaxLines(2);
                 statusView.setPadding(h / 3, 0, h / 3, 0);
                 GradientDrawable pill = new GradientDrawable();
-                pill.setColor(Color.argb(240, 12, 8, 18));
+                pill.setColor(Color.argb(240, 0, 0, 0));
                 pill.setCornerRadius(h / 2f);
                 pill.setStroke(Math.max(2, h / 28), PINK);
                 statusView.setBackground(pill);
@@ -141,7 +141,7 @@ public class BotService extends AccessibilityService {
                 close.setShadowLayer(8f, 0f, 0f, PINK);
                 GradientDrawable cg = new GradientDrawable();
                 cg.setShape(GradientDrawable.OVAL);
-                cg.setColor(Color.argb(240, 12, 8, 18));
+                cg.setColor(Color.argb(240, 0, 0, 0));
                 cg.setStroke(Math.max(2, h / 28), PINK);
                 close.setBackground(cg);
                 close.setOnClickListener(new View.OnClickListener() {
