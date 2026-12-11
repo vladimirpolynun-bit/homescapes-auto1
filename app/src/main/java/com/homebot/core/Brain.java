@@ -116,6 +116,17 @@ public final class Brain {
     private long frameNo;
     private long finaleUntil = -1;
     private String lastPickKey = "";
+    // Защита от ложного «уровень пройден»: на настоящем финале поле меняется (самолётики, монеты, падающие фишки),
+    // а если экран всё ещё уровень, поле стоит на месте и ходы возможны - значит, мы ошиблись.
+    private int[][] finGrid;
+    private int finStatic;
+    private boolean slotChangedNow;
+    private long suppressUntil = -1;
+    private int falseFin;
+    private boolean finCounted;
+    private int coinFrames;
+    private int vetoes;
+    public int vetoes() { return vetoes; }
     /** Постоянные "дыры" под фишками (пустые плитки поля): их не считаем незаконченным падением. */
     private boolean[][] permViol;
     // Подсказка игры: если свои ходы не получаются, ищем фишки, которые игра сама подсвечивает (они шевелятся).
@@ -158,6 +169,7 @@ public final class Brain {
         if (s == Vision.Screen.LEVEL) {
             int[] slot = Vision.movesSlotPrint(f);
             boolean changed = Vision.movesSlotChange(prevSlot, slot) > 0.015;
+            slotChangedNow = changed;
             prevSlot = slot;
             // В начале уровня число ходов тоже "крутится" (набегает), это не финал. Финал возможен только после
             // нескольких настоящих ходов на этом уровне.
@@ -173,12 +185,46 @@ public final class Brain {
             slotChangeStreak = 0;
         }
         boolean finale = frameNo <= finaleUntil;
+        boolean coinSeen = Vision.coinsInMoves(f);
+        coinFrames = coinSeen ? coinFrames + 1 : 0;
+        boolean suppressed = s == Vision.Screen.LEVEL && frameNo <= suppressUntil;
         boolean coinsNow = s != Vision.Screen.MAP && s != Vision.Screen.POPUP_LEVEL && s != Vision.Screen.POPUP_PUZZLE
-                && (playedThisLevel >= 3 || finishing)
-                && (Vision.coinsInMoves(f) || goneFrames >= 2 || finale);
+                && (playedThisLevel >= 3 || finishing) && !suppressed
+                && ((coinSeen && (s != Vision.Screen.LEVEL || coinFrames >= 2)) || goneFrames >= 2 || finale);
+        if (coinsNow && s == Vision.Screen.LEVEL && finishing) {
+            // проверка: поле на настоящем финале не стоит неподвижно
+            Board fb = Vision.parseBoard(f);
+            if (fb != null) {
+                if (finGrid != null && finGrid.length == fb.g.length && finGrid[0].length == fb.g[0].length
+                        && Board.diff(finGrid, fb.g) <= 1 && !slotChangedNow) finStatic++;
+                else finStatic = 0;
+                finGrid = Board.copyOf(fb.g);
+                if (finStatic >= 8) {
+                    // ошиблись: это обычный уровень
+                    vetoes++;
+                    falseFin++;
+                    finishing = false;
+                    finaleUntil = -1;
+                    goneFrames = 0;
+                    slotChangeStreak = 0;
+                    coinFrames = 0;
+                    finStatic = 0;
+                    finGrid = null;
+                    if (finCounted && levels > 0) levels--;
+                    finCounted = false;
+                    movesThisLevel = Math.max(movesThisLevel, 1);
+                    suppressUntil = frameNo + (falseFin >= 3 ? 1000000 : 60L << falseFin);
+                    status = "Уровень ещё идёт: продолжаю играть";
+                    return Action.wait(0, "veto false finish");
+                }
+            }
+        }
         if (coinsNow) {
             if (!finishing) {
                 finishing = true;
+                finStatic = 0;
+                finGrid = null;
+                finCounted = movesThisLevel >= 1;
                 if (movesThisLevel >= 1) levels++;
                 movesThisLevel = 0;
             }
@@ -230,6 +276,8 @@ public final class Brain {
                 idleCap = IDLE_CAP0;
                 pendCap = PEND_CAP0;
                 capHits = 0;
+                suppressUntil = -1;
+                falseFin = 0;
                 finishing = false;
                 finaleUntil = -1;
                 return Action.tap(f.x(1200), f.y(945), 900, "play level");

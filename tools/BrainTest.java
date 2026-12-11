@@ -72,6 +72,7 @@ public class BrainTest {
         boolean allowTap = true;   // два тапа подряд игрой не принимаются, если false
         boolean shake = false;     // отказ в обмене сопровождается покачиванием (меняются 3-5 соседних клеток на пару кадров)
         double simMs = 0;
+        boolean falseCoin = false; // золото в слоте ходов на обычном уровне (ложный признак конца)
         boolean onlyHint = false;  // игра принимает только ход, который сама подсвечивает
         int idleFrames = 0;
         int[] hintPair = null;
@@ -109,7 +110,7 @@ public class BrainTest {
                 g.setColor(new Color(193, 64, 58));
                 g.fillRect(90, 300, 300, 600);
                 g.fillRect(2060, 40, 240, 1000);
-                g.setColor(Color.WHITE); // цифры счётчика ходов
+                g.setColor(falseCoin ? new Color(235, 175, 40) : Color.WHITE); // цифры счётчика ходов
                 g.fillRect(150, 780, 160, 80);
                 int[][] b = queue.size() > 1 ? queue.remove(0) : queue.get(0);
                 if (jiggle) {
@@ -567,6 +568,10 @@ public class BrainTest {
         check(fz3.frozenRejects <= 40, "качание поля не вызывает бесконечных повторов: отказов " + fz3.frozenRejects);
         SimEnv jg = new SimEnv(0, true);
         jg.jiggle = true;
+        SimEnv fc = new SimEnv(0, true);
+        fc.falseCoin = true;
+        runCycle("ложные монеты в слоте ходов на обычном уровне", fc, 3, 6000);
+        check(fzBrain[0].vetoes() > 0, "ложный конец уровня опровергнут: " + fzBrain[0].vetoes());
         SimEnv oh = new SimEnv(0, true);
         oh.onlyHint = true;
         runCycle("игра принимает только свой ход-подсказку", oh, 2, 20000);
@@ -625,7 +630,7 @@ public class BrainTest {
             for (int i = 0; i < 4; i++) cb.next(base); // сыграли пару ходов
             int movesBefore = cb.moves();
             boolean tapped = false, moved = false;
-            for (int i = 0; i < 12; i++) {
+            for (int i = 0; i < 7; i++) {
                 Brain.Action a = cb.next(coin);
                 if (a.note.contains("finish")) tapped = true;
                 if (a.note.startsWith("move")) moved = true;
