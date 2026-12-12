@@ -172,10 +172,12 @@ public class BotService extends AccessibilityService {
                     overlay.setPivotX(0f);
                     overlay.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(500)
                             .setInterpolator(new OvershootInterpolator(1.6f)).start();
+                    main.removeCallbacks(ticker);
+                    main.postDelayed(ticker, 3000);
                     main.postDelayed(new Runnable() {
                         @Override
                         public void run() {
-                            if (statusView != null && !running
+                            if (statusView != null && !running && !everStarted
                                     && "✔ Успешный запуск".contentEquals(statusView.getText())) {
                                 statusView.setText("Готов. Нажмите ▶");
                             }
@@ -192,6 +194,7 @@ public class BotService extends AccessibilityService {
         main.post(new Runnable() {
             @Override
             public void run() {
+                main.removeCallbacks(ticker);
                 if (overlay != null && wm != null) {
                     try {
                         wm.removeView(overlay);
@@ -206,13 +209,64 @@ public class BotService extends AccessibilityService {
         });
     }
 
+    // Что показывать в окошке: обычно «Уровней: N · время», а важное (застрял, ищет поле, подсказка, ошибка) - ненадолго.
+    private volatile String transientText;
+    private volatile long transientUntil;
+    private long elapsedBase;
+    private long runStart;
+    private int levelsBase;
+    private volatile Brain curBrain;
+    private boolean everStarted;
+    private String shownText = "";
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            refreshStatus();
+            main.postDelayed(this, 1000);
+        }
+    };
+
+    private static boolean important(String st) {
+        return st.contains("ищу поле") || st.contains("Поле не найдено") || st.contains("нет ходов")
+                || st.contains("одсказк") || st.contains("Игра не видна") || st.contains("Нет скриншота")
+                || st.contains("Ошибка") || st.contains("ошибки") || st.contains("ещё идёт");
+    }
+
+    private static String fmtTime(long ms) {
+        long sec = ms / 1000;
+        return String.format(java.util.Locale.US, "%d:%02d:%02d", sec / 3600, (sec / 60) % 60, sec % 60);
+    }
+
     private void setStatus(final String text) {
+        // важное показываем ненадолго (4 секунды после последнего появления)
+        if (!important(text)) return;
+        transientText = text;
+        transientUntil = android.os.SystemClock.uptimeMillis() + 4000;
         main.post(new Runnable() {
             @Override
             public void run() {
-                if (statusView != null) statusView.setText(text);
+                refreshStatus();
             }
         });
+    }
+
+    private void refreshStatus() {
+        if (statusView == null || !everStarted) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        String text;
+        String tt = transientText;
+        if (tt != null && now < transientUntil) {
+            text = tt;
+        } else {
+            long el = elapsedBase + (running ? now - runStart : 0);
+            Brain b = curBrain;
+            int lv = levelsBase + (running && b != null ? b.levels() : 0);
+            text = (running ? "" : "⏸ ") + "Уровней: " + lv + " · " + fmtTime(el);
+        }
+        if (!text.equals(shownText)) {
+            shownText = text;
+            statusView.setText(text);
+        }
     }
 
     /** Круглая кнопка: в покое чёрная с неоново-розовым ▶, во время работы розовая с чёрным ■ и пульсацией. */
@@ -282,8 +336,6 @@ public class BotService extends AccessibilityService {
                         return true;
                     case MotionEvent.ACTION_UP:
                         if (!moved && tapToggles) {
-                            // касание, пришедшее сразу после жеста бота, - это самонажатие: не останавливаемся
-                            if (running && android.os.SystemClock.uptimeMillis() - lastGestureAt < 700) return true;
                             if (running) stopBot();
                             else startBot();
                         }
@@ -309,6 +361,9 @@ public class BotService extends AccessibilityService {
     void startBot() {
         if (running) return;
         running = true;
+        everStarted = true;
+        runStart = android.os.SystemClock.uptimeMillis();
+        transientText = null;
         setToggleOn(true);
         worker = new Thread(new Runnable() {
             @Override
@@ -320,15 +375,28 @@ public class BotService extends AccessibilityService {
     }
 
     void stopBot() {
+        if (running) {
+            elapsedBase += android.os.SystemClock.uptimeMillis() - runStart;
+            Brain cb = curBrain;
+            if (cb != null) levelsBase += cb.levels();
+            curBrain = null;
+        }
         running = false;
         Thread t = worker;
         if (t != null) t.interrupt();
         setToggleOn(false);
-        setStatus("Остановлен");
+        transientText = null;
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                refreshStatus();
+            }
+        });
     }
 
     private void loop() {
         Brain brain = new Brain(System.nanoTime());
+        curBrain = brain;
         int shotFails = 0;
         int errorsInRow = 0;
         String lastStatus = "";
@@ -352,8 +420,8 @@ public class BotService extends AccessibilityService {
                     String st = brain.status();
                     if (!st.equals(lastStatus)) {
                         lastStatus = st;
-                        setStatus(st);
                     }
+                    setStatus(st);
                     perform(a);
                     if (a.waitMs > 0) Thread.sleep(a.waitMs);
                     errorsInRow = 0;
@@ -372,8 +440,7 @@ public class BotService extends AccessibilityService {
         } catch (Throwable t) {
             setStatus("Остановлен из-за ошибки: " + t.getClass().getSimpleName());
         } finally {
-            running = false;
-            setToggleOn(false);
+            stopBot();
         }
     }
 
