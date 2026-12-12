@@ -73,6 +73,7 @@ public class BrainTest {
         boolean shake = false;     // отказ в обмене сопровождается покачиванием (меняются 3-5 соседних клеток на пару кадров)
         double simMs = 0;
         boolean falseCoin = false; // золото в слоте ходов на обычном уровне (ложный признак конца)
+        boolean hideHint = false;  // подсказку игра не показывает вообще
         boolean weakHint = false;  // слабая подсказка плюс мерцание на других клетках
         boolean onlyHint = false;  // игра принимает только ход, который сама подсвечивает
         int idleFrames = 0;
@@ -132,7 +133,7 @@ public class BrainTest {
                 }
                 if (onlyHint) {
                     if (queue.size() <= 1) idleFrames++; else idleFrames = 0;
-                    if (idleFrames >= 3 && queue.size() <= 1) {
+                    if (!hideHint && idleFrames >= 3 && queue.size() <= 1) {
                         if (hintPair == null) hintPair = findHint();
                         if (hintPair != null && idleFrames % 2 == 0) {
                             for (int k = 0; k < 2; k++) {
@@ -581,6 +582,11 @@ public class BrainTest {
         fc.falseCoin = true;
         runCycle("ложные монеты в слоте ходов на обычном уровне", fc, 3, 6000);
         check(fzBrain[0].vetoes() > 0, "ложный конец уровня опровергнут: " + fzBrain[0].vetoes());
+        SimEnv hh = new SimEnv(0, true);
+        hh.onlyHint = true;
+        hh.hideHint = true;
+        runCycle("подсказки не видно совсем: бот перебирает пары", hh, 1, 30000);
+        check(fzBrain[0].probes() > 5, "перебор пар сработал: " + fzBrain[0].probes());
         SimEnv oh = new SimEnv(0, true);
         oh.onlyHint = true;
         oh.weakHint = true;
