@@ -137,8 +137,12 @@ public final class Brain {
     private int hintFrames;
     private int[][][] hintPrev;
     private double[][] hintEnergy;
-    private static final int HINT_MIN_FRAMES = 6, HINT_MAX_FRAMES = 40;
+    private int[][] hintHits;
+    private static final int HINT_MIN_FRAMES = 8, HINT_MAX_FRAMES = 70;
     private int hintsUsed;
+    private long lastSuccessFrame;
+    private boolean pendingIsHint;
+    private final java.util.HashSet<String> hintBad = new java.util.HashSet<String>();
     public int hintsUsed() { return hintsUsed; }
     private int repeatPicks;
 
@@ -281,6 +285,8 @@ public final class Brain {
                 suppressUntil = -1;
                 falseFin = 0;
                 geom = null;
+                lastSuccessFrame = 0;
+                hintBad.clear();
                 finishing = false;
                 finaleUntil = -1;
                 return Action.tap(f.x(1200), f.y(945), 900, "play level");
@@ -436,6 +442,8 @@ public final class Brain {
                     return Action.wait(0, "await reaction");
                 }
                 // Ход не сработал: игра не двинула фишки (заморожены, в цепях, в паутине) или не приняла жест.
+                if (pendingIsHint) hintBad.add(m.key());
+                pendingIsHint = false;
                 blacklist.add(m.key());
                 failedMoves++;
                 failStreak++;
@@ -455,6 +463,7 @@ public final class Brain {
                     if (fails >= 4) {
                         mode = (mode + 1) % MODES;
                         fails = 0;
+                        failStreak = 0; // другой способ жеста: сначала пробуем его, а не подсказку
                     }
                 }
                 pending = null;
@@ -472,6 +481,9 @@ public final class Brain {
             moves++;
             movesThisLevel++;
             playedThisLevel++;
+            lastSuccessFrame = frameNo;
+            hintBad.clear();
+            pendingIsHint = false;
             fails = 0;
             failStreak = 0;
             if (memOk(cur, m)) {
@@ -485,6 +497,13 @@ public final class Brain {
         }
 
         if (hintMode) return hintStep(f, b);
+        if (lastSuccessFrame == 0 || lastSuccessFrame > frameNo) lastSuccessFrame = frameNo;
+        if (stable && frameNo - lastSuccessFrame > 50) {
+            // долго нет ни одного удачного хода (лёд, цепи и т.п.): спрашиваем у игры подсказку
+            lastSuccessFrame = frameNo;
+            startHint(cur);
+            return Action.wait(0, "no progress: hint");
+        }
 
         if (!stable && idleWait < idleCap) {
             idleWait++;
@@ -616,8 +635,8 @@ public final class Brain {
 
     /** По 16 точек в каждой клетке: по ним видно, шевелится ли фишка (игра подсвечивает подсказку). */
     private static int[][][] sampleCells(Frame f, Board b) {
-        int[][][] sig = new int[b.rows][b.cols][16];
-        double[] off = {-0.3, -0.1, 0.1, 0.3};
+        int[][][] sig = new int[b.rows][b.cols][25];
+        double[] off = {-0.4, -0.2, 0.0, 0.2, 0.4};
         for (int r = 0; r < b.rows; r++) {
             for (int c = 0; c < b.cols; c++) {
                 int k = 0;
@@ -637,23 +656,27 @@ public final class Brain {
     private Action hintStep(Frame f, Board b) {
         int[][] cur = b.g;
         if (hintBase == null || hintBase.length != cur.length || hintBase[0].length != cur[0].length
-                || Board.diff(hintBase, cur) > NOISE + 2) {
+                || Board.diff(hintBase, cur) > NOISE + 8) {
             endHint(); // поле изменилось само: подсказка не нужна
             return Action.wait(0, "hint: board changed");
         }
         int[][][] sig = sampleCells(f, b);
         if (hintPrev != null) {
-            if (hintEnergy == null) hintEnergy = new double[b.rows][b.cols];
+            if (hintEnergy == null) {
+                hintEnergy = new double[b.rows][b.cols];
+                hintHits = new int[b.rows][b.cols];
+            }
             for (int r = 0; r < b.rows; r++) {
                 for (int c = 0; c < b.cols; c++) {
                     double e = 0;
-                    for (int k = 0; k < 16; k++) {
+                    for (int k = 0; k < 25; k++) {
                         int p = hintPrev[r][c][k], q = sig[r][c][k];
                         int d = Math.max(Math.abs(((p >> 16) & 255) - ((q >> 16) & 255)),
                                 Math.max(Math.abs(((p >> 8) & 255) - ((q >> 8) & 255)), Math.abs((p & 255) - (q & 255))));
-                        if (d >= 24) e += d;
+                        if (d >= 10) e += Math.min(d, 120);
                     }
                     hintEnergy[r][c] += e;
+                    if (e >= 40) hintHits[r][c]++;
                 }
             }
         }
@@ -661,35 +684,40 @@ public final class Brain {
         hintFrames++;
         status = "Подсказка игры: ищу ход (" + hintFrames + ")";
         if (hintEnergy != null && hintFrames >= HINT_MIN_FRAMES) {
-            double sum = 0;
-            int n = 0;
-            for (int r = 0; r < b.rows; r++) {
-                for (int c = 0; c < b.cols; c++) {
-                    if (Board.canSwap(cur[r][c])) {
-                        sum += hintEnergy[r][c];
-                        n++;
-                    }
-                }
-            }
-            double mean = n > 0 ? sum / n : 0;
+            java.util.ArrayList<Double> all = new java.util.ArrayList<Double>();
+            for (int r = 0; r < b.rows; r++)
+                for (int c = 0; c < b.cols; c++)
+                    if (Board.canSwap(cur[r][c])) all.add(hintEnergy[r][c]);
+            java.util.Collections.sort(all);
+            double median = all.isEmpty() ? 0 : all.get(all.size() / 2);
             MoveFinder.Move best = null;
             double bestScore = 0;
+            int bestHits = 0;
             for (MoveFinder.Move m : MoveFinder.allSwaps(cur, null)) {
+                if (hintBad.contains(m.key())) continue;
+                int h = Math.min(hintHits[m.r1][m.c1], hintHits[m.r2][m.c2]);
                 double sc = Math.min(hintEnergy[m.r1][m.c1], hintEnergy[m.r2][m.c2]);
-                if (sc > bestScore) {
+                // главное - сколько кадров обе фишки шевелились (случайные блики редки), потом общая энергия
+                if (h > bestHits || (h == bestHits && sc > bestScore)) {
+                    bestHits = h;
                     bestScore = sc;
                     best = m;
                 }
             }
-            if (best != null && bestScore >= 500 && bestScore >= 3 * mean) {
+            boolean last = hintFrames >= HINT_MAX_FRAMES;
+            boolean ok = best != null && (last ? (bestScore >= 60 && bestScore >= 1.5 * median && bestHits >= 2)
+                    : (bestScore >= 150 && bestScore >= 2.2 * median && bestHits >= 4));
+            if (ok) {
                 hintsUsed++;
                 MoveFinder.Move pick = best;
                 hintMode = false;
                 hintPrev = null;
                 hintEnergy = null;
+                hintHits = null;
                 hintBase = null;
                 failStreak = 0;
                 pending = pick;
+                pendingIsHint = true;
                 beforeGrid = Board.copyOf(cur);
                 unchanged = 0;
                 pendWait = 0;

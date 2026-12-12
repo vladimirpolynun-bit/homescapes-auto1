@@ -73,6 +73,7 @@ public class BrainTest {
         boolean shake = false;     // отказ в обмене сопровождается покачиванием (меняются 3-5 соседних клеток на пару кадров)
         double simMs = 0;
         boolean falseCoin = false; // золото в слоте ходов на обычном уровне (ложный признак конца)
+        boolean weakHint = false;  // слабая подсказка плюс мерцание на других клетках
         boolean onlyHint = false;  // игра принимает только ход, который сама подсвечивает
         int idleFrames = 0;
         int[] hintPair = null;
@@ -97,7 +98,7 @@ public class BrainTest {
             }
             queue.clear();
             queue.add(board);
-            levelMoves = 0;
+            levelMoves = 0; hintPair = null; idleFrames = 0;
         }
 
         Frame render() {
@@ -121,6 +122,14 @@ public class BrainTest {
                     }
                 }
                 drawBoard(g, b);
+                if (weakHint) {
+                    Random sr = new Random(idleFrames * 31L + 7);
+                    for (int k = 0; k < 3; k++) {
+                        int cx = (int) (X0 + (sr.nextInt(C) + 0.5) * P), cy = (int) (Y0 + (sr.nextInt(R) + 0.5) * P);
+                        g.setColor(new Color(255, 255, 255, 45));
+                        g.fillOval(cx - 30, cy - 30, 60, 60);
+                    }
+                }
                 if (onlyHint) {
                     if (queue.size() <= 1) idleFrames++; else idleFrames = 0;
                     if (idleFrames >= 3 && queue.size() <= 1) {
@@ -128,7 +137,7 @@ public class BrainTest {
                         if (hintPair != null && idleFrames % 2 == 0) {
                             for (int k = 0; k < 2; k++) {
                                 int cx = (int) (X0 + (hintPair[2 * k + 1] + 0.5) * P), cy = (int) (Y0 + (hintPair[2 * k] + 0.5) * P);
-                                g.setColor(new Color(255, 255, 255, 230));
+                                g.setColor(new Color(255, 255, 255, weakHint ? 70 : 230));
                                 g.fillOval(cx - 40, cy - 40, 80, 80);
                             }
                         }
@@ -574,6 +583,7 @@ public class BrainTest {
         check(fzBrain[0].vetoes() > 0, "ложный конец уровня опровергнут: " + fzBrain[0].vetoes());
         SimEnv oh = new SimEnv(0, true);
         oh.onlyHint = true;
+        oh.weakHint = true;
         runCycle("игра принимает только свой ход-подсказку", oh, 2, 20000);
         check(fzBrain[0].hintsUsed() > 10, "ходы по подсказке игры использованы: " + fzBrain[0].hintsUsed());
         runCycle("подсказки игры дёргают фишки (шум в кадрах)", jg, 6, 9000);
