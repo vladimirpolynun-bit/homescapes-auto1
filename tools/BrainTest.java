@@ -73,6 +73,8 @@ public class BrainTest {
         boolean shake = false;     // отказ в обмене сопровождается покачиванием (меняются 3-5 соседних клеток на пару кадров)
         double simMs = 0;
         boolean falseCoin = false; // золото в слоте ходов на обычном уровне (ложный признак конца)
+        boolean tapBoosters = false; // бустер срабатывает от нажатия
+        int boosterTaps = 0;
         boolean hideHint = false;  // подсказку игра не показывает вообще
         boolean weakHint = false;  // слабая подсказка плюс мерцание на других клетках
         boolean onlyHint = false;  // игра принимает только ход, который сама подсвечивает
@@ -242,6 +244,24 @@ public class BrainTest {
         }
 
         void onTap(int x, int y) {
+            if (mode == Mode.LEVEL && tapBoosters) {
+                int[] ce = cellAt(x, y);
+                if (ce != null && board[ce[0]][ce[1]] == Board.SPECIAL) {
+                    int[][] work = copy(board);
+                    for (int dr = -1; dr <= 1; dr++)
+                        for (int dc = -1; dc <= 1; dc++) {
+                            int rr = ce[0] + dr, cc = ce[1] + dc;
+                            if (rr >= 0 && cc >= 0 && rr < R && cc < C && work[rr][cc] != Board.SPECIAL) work[rr][cc] = rnd.nextInt(5);
+                    }
+                    work[ce[0]][ce[1]] = rnd.nextInt(5);
+                    MoveSimTest.resolve(work, rnd);
+                    queue.clear();
+                    queue.add(work);
+                    accepted++;
+                    boosterTaps++;
+                    return;
+                }
+            }
             if (mode == Mode.MAP && x > 2130 && y > 890) {
                 mode = firstPuzzle ? Mode.POPUP_PUZZLE : Mode.POPUP_LEVEL;
             } else if (mode == Mode.POPUP_PUZZLE && x >= 870 && x <= 1170 && y >= 900 && y <= 1000) {
@@ -582,6 +602,10 @@ public class BrainTest {
         fc.falseCoin = true;
         runCycle("ложные монеты в слоте ходов на обычном уровне", fc, 3, 6000);
         check(fzBrain[0].vetoes() > 0, "ложный конец уровня опровергнут: " + fzBrain[0].vetoes());
+        SimEnv tbE = new SimEnv(0, true);
+        tbE.tapBoosters = true;
+        runCycle("бустеры нажимаются тапом", tbE, 3, 12000);
+        check(tbE.boosterTaps > 3 && fzBrain[0].taps() > 3, "бот нажимает на бустеры: " + tbE.boosterTaps);
         SimEnv hh = new SimEnv(0, true);
         hh.onlyHint = true;
         hh.hideHint = true;

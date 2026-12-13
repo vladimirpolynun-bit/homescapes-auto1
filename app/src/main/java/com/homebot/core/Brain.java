@@ -140,6 +140,12 @@ public final class Brain {
     private int[][] hintHits;
     private static final int HINT_MIN_FRAMES = 8, HINT_MAX_FRAMES = 45;
     private int hintsUsed;
+    // Бустеры (ракета, бомба, самолётики...) можно не двигать, а просто нажать на них.
+    public static volatile double tapScore = 200.0;
+    private int tapOk, tapFail, taps;
+    public int taps() { return taps; }
+    private boolean tapsOn() { return tapFail < 4 + 2 * tapOk; }
+    private static boolean isTap(MoveFinder.Move m) { return m.r1 == m.r2 && m.c1 == m.c2; }
     // Перебор: если подсказку не нашли, пробуем по очереди все соседние пары (игра сама примет только допустимые).
     private boolean probeMode;
     private boolean pendingIsProbe;
@@ -168,6 +174,9 @@ public final class Brain {
                 }
             }
         }
+        for (int r = 0; r < R; r++)
+            for (int c = 0; c < C; c++)
+                if (cur[r][c] == Board.SPECIAL) good.add(new MoveFinder.Move(r, c, r, c, 0));
         java.util.Random rr = new java.util.Random(frameNo * 31 + 5);
         java.util.Collections.shuffle(good, rr);
         java.util.Collections.shuffle(rest, rr);
@@ -320,6 +329,8 @@ public final class Brain {
                 suppressUntil = -1;
                 falseFin = 0;
                 geom = null;
+                tapOk = 0;
+                tapFail = 0;
                 probeMode = false;
                 pendingIsProbe = false;
                 lastSuccessFrame = 0;
@@ -486,6 +497,16 @@ public final class Brain {
                     idleWait = 0;
                     return Action.wait(0, "probe failed");
                 }
+                if (isTap(m)) {
+                    // Нажатие на «бустер» ничего не дало (это был не бустер или нажатие не принято): запоминаем и идём дальше.
+                    tapFail++;
+                    blacklist.add(m.key());
+                    pending = null;
+                    pendWait = 0;
+                    lastGrid = null;
+                    idleWait = 0;
+                    return Action.wait(0, "tap failed");
+                }
                 // Ход не сработал: игра не двинула фишки (заморожены, в цепях, в паутине) или не приняла жест.
                 if (pendingIsHint) hintBad.add(m.key());
                 pendingIsHint = false;
@@ -527,6 +548,7 @@ public final class Brain {
             movesThisLevel++;
             playedThisLevel++;
             lastSuccessFrame = frameNo;
+            if (isTap(m)) tapOk++;
             probeMode = false;
             pendingIsProbe = false;
             hintBad.clear();
@@ -578,6 +600,29 @@ public final class Brain {
         boolean[][] mask = lockMask(cur.length, cur[0].length);
         List<MoveFinder.Move> ranked = MoveFinder.rank(cur, rnd, mask);
         if (ranked.isEmpty() && mask != null) ranked = MoveFinder.rank(cur, rnd, null); // всё "заморожено": пробуем всё равно
+        if (tapsOn()) {
+            // Нажатие на бустер: отдельный ход-кандидат. Уходит в оценку наравне с обменами.
+            boolean any = false;
+            for (int r = 0; r < cur.length; r++) {
+                for (int c = 0; c < cur[0].length; c++) {
+                    if (cur[r][c] != Board.SPECIAL) continue;
+                    if (mask != null && mask[r][c]) continue;
+                    if (!any) {
+                        ranked = new java.util.ArrayList<MoveFinder.Move>(ranked);
+                        any = true;
+                    }
+                    ranked.add(new MoveFinder.Move(r, c, r, c, tapScore + 0.2 * r + rnd.nextDouble() * 0.5));
+                }
+            }
+            if (any) {
+                java.util.Collections.sort(ranked, new java.util.Comparator<MoveFinder.Move>() {
+                    @Override
+                    public int compare(MoveFinder.Move a, MoveFinder.Move b2) {
+                        return Double.compare(b2.score, a.score);
+                    }
+                });
+            }
+        }
         MoveFinder.Move pick = null;
         for (MoveFinder.Move m : ranked) {
             if (!blacklist.contains(m.key())) {
@@ -658,6 +703,10 @@ public final class Brain {
     }
 
     private Action gesture(Board b, MoveFinder.Move pick, String note) {
+        if (isTap(pick)) {
+            taps++;
+            return Action.tap((int) Math.round(b.cx(pick.c1)), (int) Math.round(b.cy(pick.r1)), 0, note);
+        }
         int x1 = (int) Math.round(b.cx(pick.c1)), y1 = (int) Math.round(b.cy(pick.r1));
         int x2 = (int) Math.round(b.cx(pick.c2)), y2 = (int) Math.round(b.cy(pick.r2));
         if (mode == 0) return Action.swipe(x1, y1, x2, y2, 130, 0, note);
