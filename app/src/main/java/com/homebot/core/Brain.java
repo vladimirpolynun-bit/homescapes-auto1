@@ -138,8 +138,22 @@ public final class Brain {
     private int[][][] hintPrev;
     private double[][] hintEnergy;
     private int[][] hintHits;
-    private static final int HINT_MIN_FRAMES = 8, HINT_MAX_FRAMES = 45;
+    private static final int HINT_MIN_FRAMES = 8, HINT_MAX_FRAMES = 32;
     private int hintsUsed;
+    // Ход, который игра не приняла, запоминаем вместе с окрестностью (5x5 вокруг обеих клеток): пока рядом ничего не
+    // изменилось (лёд, цепи, паутина всё ещё на месте), его не повторяем, даже если на другом конце поля что-то убрали.
+    private final java.util.HashSet<String> failedLocal = new java.util.HashSet<String>();
+
+    private static String localKey(int[][] g, MoveFinder.Move m) {
+        StringBuilder sb = new StringBuilder(m.key()).append('#');
+        int R = g.length, C = g[0].length;
+        int r0 = Math.min(m.r1, m.r2) - 2, r1 = Math.max(m.r1, m.r2) + 2;
+        int c0 = Math.min(m.c1, m.c2) - 2, c1 = Math.max(m.c1, m.c2) + 2;
+        for (int r = r0; r <= r1; r++)
+            for (int c = c0; c <= c1; c++)
+                sb.append(r >= 0 && c >= 0 && r < R && c < C ? g[r][c] : 99).append(',');
+        return sb.toString();
+    }
     // Бустеры (ракета, бомба, самолётики...) можно не двигать, а просто нажать на них.
     public static volatile double tapScore = 200.0;
     private int tapOk, tapFail, taps;
@@ -152,6 +166,7 @@ public final class Brain {
     private final java.util.ArrayList<MoveFinder.Move> probeQueue = new java.util.ArrayList<MoveFinder.Move>();
     private int[][][] hintFirst;
     private int probes;
+    private int probeFails;
     public int probes() { return probes; }
 
     private void startProbe(int[][] cur) {
@@ -329,6 +344,7 @@ public final class Brain {
                 suppressUntil = -1;
                 falseFin = 0;
                 geom = null;
+                failedLocal.clear();
                 tapOk = 0;
                 tapFail = 0;
                 probeMode = false;
@@ -490,6 +506,13 @@ public final class Brain {
                     return Action.wait(0, "await reaction");
                 }
                 if (pendingIsProbe) {
+                    probeFails++;
+                    if (probeFails >= 6) {
+                        // шесть неудач подряд при переборе: возможно, игра не принимает именно этот жест
+                        probeFails = 0;
+                        mode = (mode + 1) % MODES;
+                        failedLocal.clear();
+                    }
                     pendingIsProbe = false;
                     pending = null;
                     pendWait = 0;
@@ -511,6 +534,8 @@ public final class Brain {
                 if (pendingIsHint) hintBad.add(m.key());
                 pendingIsHint = false;
                 blacklist.add(m.key());
+                if (failedLocal.size() > 3000) failedLocal.clear();
+                failedLocal.add(localKey(beforeGrid, m));
                 failedMoves++;
                 failStreak++;
                 boolean fresh = true;
@@ -529,6 +554,7 @@ public final class Brain {
                     if (fails >= 4) {
                         mode = (mode + 1) % MODES;
                         fails = 0;
+                        failedLocal.clear(); // отказы были из-за жеста, а не из-за поля
                         failStreak = 0; // другой способ жеста: сначала пробуем его, а не подсказку
                     }
                 }
@@ -549,6 +575,7 @@ public final class Brain {
             playedThisLevel++;
             lastSuccessFrame = frameNo;
             if (isTap(m)) tapOk++;
+            probeFails = 0;
             probeMode = false;
             pendingIsProbe = false;
             hintBad.clear();
@@ -598,8 +625,8 @@ public final class Brain {
 
         ensureCellMem(cur.length, cur[0].length);
         boolean[][] mask = lockMask(cur.length, cur[0].length);
-        List<MoveFinder.Move> ranked = MoveFinder.rank(cur, rnd, mask);
-        if (ranked.isEmpty() && mask != null) ranked = MoveFinder.rank(cur, rnd, null); // всё "заморожено": пробуем всё равно
+        List<MoveFinder.Move> ranked = MoveFinder.rankDeep(cur, rnd, mask);
+        if (ranked.isEmpty() && mask != null) ranked = MoveFinder.rankDeep(cur, rnd, null); // всё "заморожено": пробуем всё равно
         if (tapsOn()) {
             // Нажатие на бустер: отдельный ход-кандидат. Уходит в оценку наравне с обменами.
             boolean any = false;
@@ -625,7 +652,7 @@ public final class Brain {
         }
         MoveFinder.Move pick = null;
         for (MoveFinder.Move m : ranked) {
-            if (!blacklist.contains(m.key())) {
+            if (!blacklist.contains(m.key()) && !failedLocal.contains(localKey(cur, m))) {
                 pick = m;
                 break;
             }
@@ -740,6 +767,7 @@ public final class Brain {
         fails = 0;
         blacklist.clear();
         blacklistBase = null;
+        failedLocal.clear();
         cellFails = null;
         lockUntil = null;
         lastPickKey = "";

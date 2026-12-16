@@ -75,6 +75,67 @@ public final class MoveFinder {
         return res;
     }
 
+    /** Вес лучшего следующего хода при двухходовом поиске (0 - выключено). */
+    public static volatile double followWeight = 0.6;
+    public static volatile int deepTop = 8;
+
+    /**
+     * Двухходовый поиск, как в шахматах: для лучших кандидатов разыгрываем ход (убираем всё, что сошлось, фишки падают,
+     * новые сверху неизвестны), и смотрим, какой лучший ход остаётся следом. Ход, после которого партия тупиковая
+     * (нет следующих ходов), теряет очки, ход, открывающий хорошее продолжение, получает бонус.
+     */
+    public static List<Move> rankDeep(int[][] g, Random rnd, boolean[][] locked) {
+        List<Move> res = rank(g, rnd, locked);
+        if (followWeight <= 0 || res.size() < 2) return res;
+        int n = Math.min(deepTop, res.size());
+        for (int i = 0; i < n; i++) {
+            Move m = res.get(i);
+            m.score += followWeight * followUp(g, m, locked);
+        }
+        Collections.sort(res, new Comparator<Move>() {
+            @Override
+            public int compare(Move a, Move b) {
+                return Double.compare(b.score, a.score);
+            }
+        });
+        return res;
+    }
+
+    /** Лучшая оценка следующего хода после данного (с учётом каскадов от известных фишек). */
+    public static double followUp(int[][] g, Move m, boolean[][] locked) {
+        int R = g.length, C = g[0].length;
+        int[][] h = new int[R][C];
+        for (int r = 0; r < R; r++) h[r] = g[r].clone();
+        int t = h[m.r1][m.c1];
+        h[m.r1][m.c1] = h[m.r2][m.c2];
+        h[m.r2][m.c2] = t;
+        boolean cleared = false;
+        for (int wave = 0; wave < 3; wave++) {
+            boolean[][] mk = new boolean[R][C];
+            boolean any = false;
+            for (int r = 0; r < R; r++) {
+                for (int c = 0; c < C; c++) {
+                    int v = h[r][c];
+                    if (v < 0) continue;
+                    int x = c;
+                    while (x + 1 < C && h[r][x + 1] == v) x++;
+                    if (x - c + 1 >= 3) { for (int k = c; k <= x; k++) mk[r][k] = true; any = true; }
+                    int y = r;
+                    while (y + 1 < R && h[y + 1][c] == v) y++;
+                    if (y - r + 1 >= 3) { for (int k = r; k <= y; k++) mk[k][c] = true; any = true; }
+                }
+            }
+            if (!any) break;
+            cleared = true;
+            for (int r = 0; r < R; r++) for (int c = 0; c < C; c++) if (mk[r][c]) h[r][c] = HOLE;
+            gravity(h);
+        }
+        if (!cleared) return 0;
+        List<Move> next = rank(h, null, null);
+        if (next.isEmpty()) return -40; // тупик: после хода играть нечем (до прихода новых фишек)
+        return next.get(0).score;
+    }
+
     /** Вообще все возможные обмены (без оценки) - запасной вариант, когда осмысленных ходов нет. */
     public static List<Move> allSwaps(int[][] g) {
         return allSwaps(g, null);
